@@ -11,7 +11,14 @@ function adapt(p,c,i){
  const sourceName=c.adapter==='kdd'?(p.s?'Semantic Scholar':'OpenAlex'):p.sourceName||c.venue;
  const hint=c.adapter==='kdd'&&d==='10.1145/3770855.3828560'?'官网标注因调整作者顺序而撤回旧编号 10.1145/3770855.3818478，此处为正式条目。':'';
  const row={a:'',b:'',alt:'',k:'',c:'',zh:'',q:'',g:'',ev:[],top:[[],[]],...p,d,doi,url,source,sourceName,hint,i};
- row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat()].join('\n').toLowerCase();
+ if(c.subgroups){
+  const parents=Object.entries(c.subgroups).filter(([,keys])=>keys.some(k=>p.subjects.includes(k))).map(([key])=>key);
+  row.tier=p.k==='games'?'priority':p.k;
+  row.facets=[...parents,...p.subjects,row.tier];
+  row.top=[row.facets.slice(0,-1).map(k=>c.tracks[k]),p.top[1]];
+  row.signals=p.top[0];
+ }
+ row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,c.cycles?.[row.c]].join('\n').toLowerCase();
  return row
 }
 async function ensureCollection(c){
@@ -56,7 +63,7 @@ function activate(id){
  papers=activeSet.rows;track=activeSet.tracks||{};visibleIds=activeSet.lookup;
  $('collection').value=activeSet.collectionId;
  const provisional=activeSet.collectionId==='cogsci-2026';
- $('tracks').previousElementSibling.textContent=provisional?'AI 候选分组':'会议赛道';
+ $('tracks').previousElementSibling.textContent=provisional?'研究方向 · 可交叉':'会议赛道';
  $('order').options[0].textContent=provisional?'推荐顺序':'官网顺序';
  $('venues').replaceChildren(...manifest.map(c=>{
   const button=document.createElement('button'),count=document.createElement('span');
@@ -74,7 +81,14 @@ function activate(id){
  $('tracks').parentElement.hidden=!Object.keys(track).length;
  const cycles=Object.entries(activeSet.cycles||{});
  $('cycleBlock').hidden=!cycles.length;
- $('cycle').replaceChildren(new Option('全部批次',''));
+ const heading=provisional?'官方日程':'录用批次';
+ $('cycleBlock').querySelector('.caption').textContent=heading;
+ $('cycle').setAttribute('aria-label',heading);
+ $('cycle').replaceChildren(new Option(provisional?'全部场次与主题':'全部批次',''));
+ const rail=$('rail');
+ rail.classList.toggle('research',provisional);
+ if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
+ else $('rating').closest('section').after($('tracks').parentElement,$('cycleBlock'));
  for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k))
 }
 async function switchCollection(id){
@@ -127,4 +141,44 @@ function parseBackup(obj,library){
   if(!modern&&(!p||p.unresolved||!p.collections.includes(legacy)))throw Error('legacy id');
   return {id,p,x}
  })
+}
+
+// Membership is a set per paper. A paper in two leaf topics counts once in the parent.
+function inGroup(p,key){return p.facets?p.facets.includes(key):p.k===key}
+function parentGroup(key){
+ const tree=activeSet.subgroups||{};
+ return Object.keys(tree).find(k=>k===key||tree[k].includes(key))
+}
+function groupButtons(){
+ const tree=activeSet.subgroups,keys=Object.keys(track);
+ const pool=tree?papers.filter(p=>match(p,'')):papers;
+ const count=k=>pool.filter(p=>inGroup(p,k)).length;
+ const button=k=>'<button class="'+k+(kind===k||parentGroup(kind)===k?' on':'')+'" data-track="'+k+'" aria-pressed="'+(kind===k||parentGroup(kind)===k)+'"><i class="dot"></i>'+esc(track[k])+'<span class="count">'+count(k)+'</span></button>';
+ const el=$('tracks'),bar=$('facets');
+ bar.replaceChildren();
+ if(!tree){el.innerHTML=keys.map(button).join('');return}
+ const main=Object.keys(tree),secondary=keys.filter(k=>!parentGroup(k)&&!['priority','possible'].includes(k));
+ const expanded=el.querySelector('details')?.open||secondary.includes(kind)||['priority','possible'].includes(kind);
+ el.innerHTML=main.map(button).join('')+'<details '+(expanded?'open':'')+'><summary>更多方向与初筛</summary>'+secondary.map(button).join('')+'<div class="caption">AI 相关性初筛</div>'+button('priority')+button('possible')+'</details>';
+ const parent=parentGroup(kind);
+ if(parent){
+  for(const k of [parent,...tree[parent]]){
+   const chip=document.createElement('button');
+   chip.dataset.group=k;
+   chip.setAttribute('aria-pressed',String(kind===k));
+   chip.textContent=(k===parent?'全部'+track[k]:track[k])+' '+count(k);
+   chip.onclick=()=>{kind=k===kind?parent:k;refresh()};
+   bar.append(chip)
+  }
+ }
+}
+function programInfo(p){
+ if(!activeSet.programUrl)return '';
+ const label=activeSet.cycles[p.c];
+ const code=p.program?.replace(/^S(?=\d)/,'Symposium ').replace(/^W(?=\d)/,'Workshop ');
+ return '<div class="program">'+(code?'<a href="'+esc(activeSet.programUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' · '+esc(code)+'</a>':esc(label))+'<span>'+esc(track[p.tier])+'</span></div>'
+}
+function subjectLinks(p){
+ if(!p.subjects)return '';
+ return '<div id="subjects" class="subjects">'+p.subjects.map(k=>'<button data-subject="'+k+'">'+esc([track[parentGroup(k)],track[k]].filter(Boolean).join(' · '))+'</button>').join('')+'</div>'+programInfo(p)
 }

@@ -51,3 +51,26 @@ test('CogSci uses an unfiltered cursor, ignores unrelated volumes and detects cu
   assert.equal(data.records.length,2)
   await assert.rejects(collect(async()=>[{total:2},{more:'abc',nodes:[row]}]),/cursor/)
 })
+
+import {loadCatalog} from '../scripts/catalog/load.mjs'
+test('CogSci subjects cover every ID and distinguish official slots from editorial topics',()=>{
+  const c=loadCatalog().collections.find(c=>c.collectionId==='cogsci-2026')
+  const ids=k=>new Set(c.papers.filter(p=>p.subjects.some(x=>c.subgroups[k].includes(x))).map(p=>p.paperId))
+  assert.equal(c.papers.length,390)
+  assert.equal(c.papers.filter(p=>p.program).length,374)
+  assert.equal(c.papers.filter(p=>p.c==='unknown'&&!p.program).length,16)
+  assert.equal(ids('games').size,25)
+  assert.equal(ids('llm').size,166)
+  assert.equal(ids('time').size,49)
+  for(const p of c.papers){
+    assert(p.subjects.length)
+    assert(c.cycles[p.c])
+    if(p.k==='games')assert(ids('games').has(p.paperId))
+    if(p.c.startsWith('post'))assert.equal(p.c,'post'+p.program.split('-')[1])
+    if(p.c.startsWith('talk'))assert.equal(p.c,'talk'+Number(p.program.split('.')[1]))
+  }
+  const first=c.papers[0]
+  assert(ids('games').has(first.paperId)&&ids('llm').has(first.paperId))
+  assert.equal(first.program,'T.12.4')
+  assert(!ids('time').has(c.papers.find(p=>p.t.includes('temporal connectives')).paperId))
+})

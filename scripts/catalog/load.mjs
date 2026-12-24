@@ -7,7 +7,7 @@ export const legacy = 'kdd-2026'
 const read = path => readFileSync(new URL('../../catalog/'+path,import.meta.url),'utf8')
 const slug = /^[a-z][a-z0-9-]*-\d{4}$/
 const hash = /^[a-f0-9]{64}$/
-const fields = 'd t k c a b s alt dup z zh verify q g ev infer top paperId doi url sourceUrl sourceName'.split(' ')
+const fields = 'd t k c a b s alt dup z zh verify q g ev infer top paperId doi url sourceUrl sourceName subjects program'.split(' ')
 function only(obj,keys) {
   assert(obj && typeof obj==='object' && !Array.isArray(obj))
   assert(Object.keys(obj).every(k=>keys.includes(k)), 'Unrecognized catalog field')
@@ -23,6 +23,11 @@ export function validatePaper(p) {
   for(const k of ['a','b','z','zh','q','g','alt','s','c','k','sourceName']) if(k in p) assert.equal(typeof p[k],'string')
   for(const k of ['dup','verify','infer']) if(k in p) assert.equal(typeof p[k],'boolean')
   if(p.ev) strings(p.ev)
+  if(p.subjects){
+    strings(p.subjects)
+    assert(p.subjects.length && new Set(p.subjects).size===p.subjects.length)
+  }
+  if(p.program!==undefined)assert(typeof p.program==='string' && /^[A-Z0-9.-]*$/.test(p.program))
   if(p.top){assert.equal(p.top.length,2);p.top.forEach(strings)}
   if(p.doi!=null) assert(/^10\.\d{4,9}\/[^\s<>"]+$/.test(p.doi))
   if(!id.startsWith('10.')&&!p.doi) https(p.url)
@@ -31,7 +36,7 @@ export function validatePaper(p) {
   return id
 }
 function validateCollection(c){
-  only(c,['collectionId','venue','year','source','asOf','scope','version','count','tracks','cycles','shards','notes','adapter'])
+  only(c,['collectionId','venue','year','source','asOf','scope','version','count','tracks','cycles','shards','notes','adapter','subgroups','programUrl'])
   assert(slug.test(c.collectionId)&&Number.isInteger(c.year)&&c.collectionId.endsWith('-'+c.year))
   for(const k of ['venue','scope','version','asOf']) assert(typeof c[k]==='string' && c[k].trim())
   assert(/^\d{4}-\d\d-\d\d$/.test(c.asOf))
@@ -39,6 +44,19 @@ function validateCollection(c){
   assert(Number.isSafeInteger(c.count)&&c.count>0)
   for(const dict of [c.tracks,c.cycles])for(const [k,v] of Object.entries(dict||{}))assert(/^[a-zA-Z0-9_-]+$/.test(k)&&typeof v==='string')
   if(c.notes)strings(c.notes)
+  if(c.programUrl)https(c.programUrl)
+  if(c.subgroups){
+    const seen=new Set()
+    for(const [key,keys] of Object.entries(c.subgroups)){
+      assert(Object.hasOwn(c.tracks,key))
+      strings(keys)
+      assert(keys.length)
+      for(const v of keys){
+        assert(Object.hasOwn(c.tracks,v)&&!Object.hasOwn(c.subgroups,v)&&!seen.has(v))
+        seen.add(v)
+      }
+    }
+  }
   if(c.adapter)assert.equal(c.adapter,'kdd')
   assert(c.shards.length)
   c.shards.forEach((s,i)=>{
@@ -74,6 +92,10 @@ export function loadCatalog(get=read) {
     assert.equal(papers.length,c.count)
     const ids=papers.map(p=>{
       const id=validatePaper(p)
+      if(c.subgroups){
+        assert(p.subjects?.length)
+        for(const k of p.subjects)assert(Object.hasOwn(c.tracks,k)&&!Object.hasOwn(c.subgroups,k))
+      }
       if(p.k)assert(Object.hasOwn(c.tracks||{},p.k))
       if(p.c)assert(Object.hasOwn(c.cycles||{},p.c))
       const doi=p.doi??(id.startsWith('10.')?id:null)
