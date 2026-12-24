@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml)
 
-[开发与测试](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [项目维护约定](AGENTS.md)
+[下载正式版](https://github.com/James-FE/Paper-Reading-Room/releases/latest) · [开发与测试](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [项目维护约定](AGENTS.md)
 
 用 KDD 2026 的 1,407 篇论文做选题练习。逐篇看中英文标题与摘要，先理解作者要解决的问题和难点，再写下自己感兴趣的原因，给出 1–10 分的评价。支持筛选、收藏、标签、跨设备续读、版本恢复和 OneDrive 同步文件夹备份。
 
@@ -17,7 +17,7 @@
 
 ## 本机试用
 
-准备 Git 和 Node.js 24（含 npm）。构建和测试只用 Node 内置模块。以下命令适用于 Windows PowerShell。
+准备 Git 和 Node.js 24（含 npm）。构建和基础测试只用 Node 内置模块。浏览器端到端测试另需 [Playwright 与 Chromium](CONTRIBUTING.md#浏览器端到端测试)。以下命令适用于 Windows PowerShell。
 
 ```powershell
 git clone https://github.com/James-FE/Paper-Reading-Room.git
@@ -43,4 +43,4 @@ npm.cmd run dev
 
 执行 `npm run check` 将生成 `dist/server/index.js`、验证模块并运行测试。原始第 4 版服务端产物的 SHA-256 为 `38cf2514d5f2502f61f1992c7404d4141a55447476c510b0946090bc9cca7c4c`。在 PowerShell 中执行 `Get-FileHash dist/server/index.js` 可核对未改动的快照。新增个人部署入口位于产物外部。
 
-**长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。每次推送及 PR 自动触发测试。站点发布与代码同步分开执行。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。
+**长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。每次推送及 PR 自动触发 Windows、Linux 和 Chromium 测试。正式版本经手动发起、自动验证后发布到 GitHub Releases。站点发布与代码同步分开执行。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。

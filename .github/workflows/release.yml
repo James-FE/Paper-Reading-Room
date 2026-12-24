@@ -1,0 +1,94 @@
+name: GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version matching package.json, for example v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a new, documented version on main
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$TAG" == "v$(jq -r .version package.json)" ]]
+          [[ "$TAG" == "v$(jq -r .version package-lock.json)" ]]
+          test -s "releases/$TAG.md"
+          if git rev-parse -q --verify "refs/tags/$TAG"; then
+            echo "Tag already exists. Refusing to replace it."
+            exit 1
+          fi
+
+  verify:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Package tracked source only and test the extracted ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="Paper-Reading-Room-$TAG"
+          git archive --format=zip --prefix="$name/" -o "$RUNNER_TEMP/$name.zip" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP"
+          sha256sum "$name.zip" > SHA256SUMS.txt
+          unzip -q "$name.zip"
+          cd "$name"
+          npm run check
+      - name: Publish and verify the release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          notes="$GITHUB_WORKSPACE/releases/$TAG.md"
+          cd "$RUNNER_TEMP"
+          name="Paper-Reading-Room-$TAG"
+          gh release create "$TAG" "$name.zip" SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "论文阅览室 $TAG" --notes-file "$notes" --latest
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          mkdir verified
+          gh release download "$TAG" -D verified -p "$name.zip" -p SHA256SUMS.txt
+          cmp SHA256SUMS.txt verified/SHA256SUMS.txt
+          cd verified
+          sha256sum --check SHA256SUMS.txt
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName

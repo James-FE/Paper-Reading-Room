@@ -15,3 +15,8 @@
 3. 核实远端 SHA，查询该次 push 或 pull_request 事件的 Actions 结果，检查 Linux 和 Windows 两个任务。失败时修复并重跑。不要把仅在本地通过、仅创建了提交对象或仅打开 PR 说成已同步至 main。
 4. 若本次任务包含站点发布，从核验后的源码构建托管版本，保留原有私有访问范围、项目标识与 D1 绑定。两边重新构建后在主仓库运行 npm run verify:site -- <托管源码目录>，核对 Worker 和 SQL。确认成功再发布，复核发布状态。仅维护仓库时无需重新部署。
 5. 回报 GitHub 提交或 PR 链接、CI 结果及是否发布。若遇到权限、冲突或平台限制，区分已完成部分和阻塞项。禁止强推、跳过身份检查、把 GitHub 同步等同于数据备份或自动迁移。
+
+## 浏览器回归与正式发版
+
+- 涉及用户操作的变更应维护 e2e/ 中的 Playwright 测试，并用 npm run test:e2e 验证。查验 CI 时同时检查 Chromium、Windows 和 Linux 三个任务。
+- 只有用户明确要求发版时才按 CONTRIBUTING.md 的正式发布流程执行。普通代码改动只同步 GitHub 和执行 CI，不创建标签或发布。发布后核对目标提交、下载包及 SHA-256。GitHub Release 与线上部署独立。
