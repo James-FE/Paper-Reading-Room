@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Node 24 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build, validate and run tests with an in-memory database
+        run: npm run check
+      - name: Verify the hosted build matches the portable build
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cp dist/server/index.js "$RUNNER_TEMP/portable.js"
+          bash scripts/build.sh
+          cmp "$RUNNER_TEMP/portable.js" dist/server/index.js
+          npm run validate
+      - name: Ensure the build did not change tracked sources
+        run: git diff --exit-code --stat HEAD
