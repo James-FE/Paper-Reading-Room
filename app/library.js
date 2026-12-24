@@ -11,7 +11,7 @@ function adapt(p,c,i){
  const sourceName=c.adapter==='kdd'?(p.s?'Semantic Scholar':'OpenAlex'):p.sourceName||c.venue;
  const hint=c.adapter==='kdd'&&d==='10.1145/3770855.3828560'?'官网标注因调整作者顺序而撤回旧编号 10.1145/3770855.3818478，此处为正式条目。':'';
  const row={a:'',b:'',alt:'',k:'',c:'',zh:'',q:'',g:'',ev:[],top:[[],[]],...p,d,doi,url,source,sourceName,hint,i};
- row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g].join('\n').toLowerCase();
+ row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat()].join('\n').toLowerCase();
  return row
 }
 async function ensureCollection(c){
@@ -55,6 +55,21 @@ function activate(id){
  activeSet=collections.get(id)||collections.get(legacy);
  papers=activeSet.rows;track=activeSet.tracks||{};visibleIds=activeSet.lookup;
  $('collection').value=activeSet.collectionId;
+ const provisional=activeSet.collectionId==='cogsci-2026';
+ $('tracks').previousElementSibling.textContent=provisional?'AI 候选分组':'会议赛道';
+ $('order').options[0].textContent=provisional?'推荐顺序':'官网顺序';
+ $('venues').replaceChildren(...manifest.map(c=>{
+  const button=document.createElement('button'),count=document.createElement('span');
+  button.textContent=titleOf(c);
+  count.textContent=num(c.count);
+  count.className='count';
+  button.append(count);
+  button.classList.toggle('on',id===c.collectionId);
+  button.setAttribute('aria-pressed',String(id===c.collectionId));
+  button.onclick=()=>switchCollection(c.collectionId);
+  return button
+ }));
+ $('venues').parentElement.hidden=manifest.length<2;
  document.title=titleOf(activeSet)+' · 论文阅览室';
  $('tracks').parentElement.hidden=!Object.keys(track).length;
  const cycles=Object.entries(activeSet.cycles||{});

@@ -90,5 +90,47 @@
         "sha256": "bf69a07d6fe68d6480e1626e4796e6f30d5dadafa8acc5d2cbf226c11d0d4be9"
       }
     ]
+  },
+  {
+    "collectionId": "cogsci-2026",
+    "venue": "CogSci",
+    "year": 2026,
+    "scope": "AI 相关候选 · 篇幅待核实",
+    "version": "preview-1",
+    "asOf": "2026-12-24",
+    "source": "https://escholarship.org/uc/cognitivesciencesociety/48/0",
+    "tracks": {
+      "games": "游戏与博弈",
+      "priority": "其他优先候选",
+      "possible": "可能相关"
+    },
+    "notes": [
+      "按公开题录和摘要筛选。265 条优先候选中，12 条游戏与博弈研究已置顶。另列 125 条可能相关的记录。",
+      "出版元数据缺少页码，候选中可能包含短摘要。未计入正式长文库。",
+      "原始题录和摘要来自 eScholarship，各条目版权归原作者，采用 CC BY 4.0 许可。已整理格式，部分条目附有机器翻译和导读。"
+    ],
+    "shards": [
+      {
+        "path": "cogsci-2026/papers-001.json",
+        "count": 120,
+        "sha256": "bca66da5a6bb9f61438daf1dd5cdb7ac8c991f15032c6ad4d1e9c0bde9e36181"
+      },
+      {
+        "path": "cogsci-2026/papers-002.json",
+        "count": 120,
+        "sha256": "0f504fe9527af824701757db7520390092ed7703018ba899aaf762f841ced040"
+      },
+      {
+        "path": "cogsci-2026/papers-003.json",
+        "count": 120,
+        "sha256": "8bb4926fca58c61e23ed80dea22ac4986e36146db56af2c00634cb55ead0a6ef"
+      },
+      {
+        "path": "cogsci-2026/papers-004.json",
+        "count": 30,
+        "sha256": "d8ebc7312ed1150a244297cba4653ee418244c65ac01b7f4fbf995e2a1473b82"
+      }
+    ],
+    "count": 390
   }
 ]
