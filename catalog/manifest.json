@@ -90,5 +90,126 @@
         "sha256": "bf69a07d6fe68d6480e1626e4796e6f30d5dadafa8acc5d2cbf226c11d0d4be9"
       }
     ]
+  },
+  {
+    "collectionId": "cogsci-2026",
+    "venue": "CogSci",
+    "year": 2026,
+    "scope": "AI 相关候选 · 篇幅待核实",
+    "version": "preview-2",
+    "asOf": "2026-12-24",
+    "source": "https://escholarship.org/uc/cognitivesciencesociety/48/0",
+    "tracks": {
+      "time": "时序研究",
+      "games": "游戏与博弈",
+      "llm": "大模型",
+      "forecast": "预测与序列建模",
+      "biosignal": "脑电与生理信号",
+      "trajectory": "行为与轨迹",
+      "play": "游戏环境与智能体",
+      "strategy": "策略博弈与合作",
+      "reason": "推理与规划",
+      "social": "社会认知与多智能体",
+      "language": "语言与语用",
+      "learn": "学习与记忆",
+      "bias": "偏差与对齐",
+      "vlm": "多模态与感知",
+      "mechanism": "表征与内部机制",
+      "application": "应用与辅助分析",
+      "human": "人机交互",
+      "decision": "决策与强化学习",
+      "neuro": "脑科学与神经建模",
+      "vision": "视觉与具身智能",
+      "nlp": "语言与计算语言学",
+      "cog": "学习与认知建模",
+      "education": "教育与发展",
+      "priority": "优先核对",
+      "possible": "可能相关"
+    },
+    "notes": [
+      "研究方向依据题名、摘要和关键词整理。一条记录可以属于多个方向，各组数量不能相加。时序研究区分预测与序列建模、脑电与生理信号、行为与轨迹。大模型包含多模态模型，单独标记应用与辅助分析。",
+      "官方日程按会议手册匹配，海报用主题字母，口头报告用专场名称。闪电报告仅列场次编号。16 条尚未匹配。专题研讨会和工作坊单列，不作为长文。",
+      "AI 初筛有 265 条优先核对和 125 条可能相关。首批 12 条有双语导读。出版元数据缺少页码，尚未确认长文。",
+      "原始题录和摘要来自 eScholarship，各条目版权归原作者，采用 CC BY 4.0 许可。已整理格式，部分条目附有机器翻译和导读。"
+    ],
+    "shards": [
+      {
+        "path": "cogsci-2026/papers-001.json",
+        "count": 120,
+        "sha256": "2eee054b2e7b1f67520a305198a4c785cd1908d36c9b4bac62032bc221458a50"
+      },
+      {
+        "path": "cogsci-2026/papers-002.json",
+        "count": 120,
+        "sha256": "a396ba6f579825f5d2c3f4d7516e096c43cf8cd602db85cd6279e6b156b439d2"
+      },
+      {
+        "path": "cogsci-2026/papers-003.json",
+        "count": 120,
+        "sha256": "bb731651a2c8226e2a9d103f7a6f4d6da40bad71ad87e44bbd7a3d3a2f503065"
+      },
+      {
+        "path": "cogsci-2026/papers-004.json",
+        "count": 30,
+        "sha256": "23efaa7153fdcea6d3a0c149d4d4452bb9ead5c8586cddd669f218b17426055e"
+      }
+    ],
+    "count": 390,
+    "subgroups": {
+      "time": [
+        "forecast",
+        "biosignal",
+        "trajectory"
+      ],
+      "games": [
+        "play",
+        "strategy"
+      ],
+      "llm": [
+        "reason",
+        "social",
+        "language",
+        "learn",
+        "bias",
+        "vlm",
+        "mechanism",
+        "application"
+      ]
+    },
+    "cycles": {
+      "postA": "海报 · 人工智能",
+      "postC": "海报 · 计算建模",
+      "postD": "海报 · 概念",
+      "postE": "海报 · 决策",
+      "postF": "海报 · 发展",
+      "postG": "海报 · 具身认知",
+      "postH": "海报 · 语言",
+      "postI": "海报 · 记忆",
+      "postJ": "海报 · 神经科学",
+      "postK": "海报 · 感知",
+      "postL": "海报 · 推理",
+      "postM": "海报 · 社会认知",
+      "talk1": "口头 · 推理与决策 I",
+      "talk2": "口头 · 感知 I",
+      "talk3": "口头 · 人工智能",
+      "talk4": "口头 · 语言习得",
+      "talk6": "口头 · 记忆",
+      "talk9": "口头 · 教与学",
+      "talk10": "口头 · 文化演化",
+      "talk11": "口头 · 解释",
+      "talk12": "口头 · 人机交互",
+      "talk14": "口头 · 语义结构",
+      "talk18": "口头 · 元认知",
+      "talk22": "口头 · 大语言模型的启示",
+      "talk24": "口头 · 语言产出",
+      "talk26": "口头 · 集体智能",
+      "talk32": "口头 · 感知 II",
+      "talk33": "口头 · 语言与思维",
+      "flash": "闪电报告",
+      "symp": "专题研讨会",
+      "workshop": "工作坊",
+      "unknown": "未匹配日程"
+    },
+    "programUrl": "https://cognitivesciencesociety.org/wp-content/uploads/2026/07/Podium-CogSci-2026-program-FINAL.pdf"
   }
 ]

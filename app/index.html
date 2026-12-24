@@ -13,7 +13,30 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 @media(max-width:800px){header{gap:4px;padding:4px 10px 8px}.toptools{gap:4px}.toptools .btn{padding:5px;min-height:30px}.brand{font-size:16px;gap:6px}.brand svg{width:26px;height:26px}.langs button{font-size:13px;padding:4px 7px}.search{max-width:none}.scoreline{display:block;position:relative;padding:9px 0 0}.scoreline #unscore{position:absolute;right:3px;top:9px}.score{margin:5px auto 0;max-width:none;gap:4px}.note .heading{min-height:45px}.note .heading button:first-child{font-size:14px}.note.open{max-height:68%}.summary{padding:14px}.summary h3{flex-wrap:wrap}.actions{gap:5px}#collapseQA{margin:0}.statrow{font-size:13px;gap:4px;padding:10px 1px}.statmodal{padding:16px}.tiles div{padding:8px;font-size:12px}.statmodal .tiles{gap:6px}.tiles b{font-size:20px}}
 @media(max-width:370px){.brand{font-size:14px}.toptools .btn{padding:4px}.langs button{padding:4px 5px}.brand svg{width:23px;height:23px}.score button{height:28px}}
 /* CLOUD_STYLE */
-#collection{font:inherit;color:inherit;border:0;background:transparent;max-width:32vw;cursor:pointer}#cycleBlock[hidden],.tracks[hidden]{display:none}</style></head>
+#collection{font:inherit;color:inherit;border:0;background:transparent;max-width:32vw;cursor:pointer}#cycleBlock[hidden],.tracks[hidden]{display:none}.games{--color:#126957;--wash:#ddf6ec}.priority{--color:#5345bf;--wash:#e9e6ff}.possible{--color:#975016;--wash:#ffecd9}
+#collection{appearance:none;padding:4px 23px 4px 0;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10' viewBox='0 0 14 10'%3E%3Cpath d='M2 3l5 5 5-5' fill='none' stroke='%235b49cd' stroke-linecap='round' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 4px center}
+#venues button{display:flex;align-items:center;width:100%;padding:9px 10px;font-size:14px;font-weight:600;border-radius:8px}
+#venues .count{margin-left:auto}#venues button.on{background:#eeebff;color:#5141b8}
+@media(max-width:540px){#collection{max-width:48vw;font-size:16px}}
+#facets:empty{display:none}
+#facets,.subjects,.program{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#facets{background:#fafaff;padding:12px 14px;border-bottom:1px solid var(--line);max-height:28vh;overflow:auto;flex-shrink:0}
+#facets button,.subjects button{white-space:normal;font-size:14px;padding:4px 9px;border:1px solid #dfdff4;border-radius:7px;background:white;color:#494575;line-height:1.45}
+#facets button[aria-pressed=true]{color:#fff;background:#5945c7;border-color:#5945c7}
+#facets button:hover,.subjects button:hover{border-color:#7964dd}
+.program{gap:12px;font-size:14px;color:#626980;margin:10px 0 15px}
+.program a{color:#5141b8;text-underline-offset:3px}
+.rail.research{gap:13px}.rail.research section+section{padding-top:13px}
+.research .caption{margin-bottom:5px}.research button{min-height:34px}
+.research #tracks summary{cursor:pointer;font-size:14px;color:#515879;padding:8px 10px}
+.research #tracks details .caption{margin-top:12px}
+.research #cycle{font-size:14px}
+.time{--color:#1c6496;--wash:#dfefff}.llm{--color:#6043bd;--wash:#efe9ff}
+.subject{--color:#445875;--wash:#eaf0f7}
+.research #tracks{--color:#7784a1}
+.research #tracks button{min-height:34px;padding-block:6px}
+@media(max-width:800px){#facets{padding:8px;gap:5px}#facets button{padding:4px 7px}}
+</style></head>
 <body>
 <header>
 <div class="brand flex"><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#5b49cd"/><path d="M8 10.7q6-1 10.8 3.2v17Q14 27 8 28Z" fill="#fff"/><path d="M21 14l8-6v17l-8 5.8Z" fill="#c4baff"/><path d="M31 12l2-.4V28l-8 1.5 6-4Z" fill="#fff"/></svg><select id="collection" aria-label="会议与年份"></select><span>论文阅览室</span></div>
@@ -23,6 +46,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 <main class="frame">
 <aside class="rail" id="rail">
 <div class="small flex"><b>筛选论文</b><button class="icon push" id="hide" aria-label="关闭筛选" data-i="close"></button></div>
+<section><div class="caption">会议与年份</div><div id="venues"></div></section>
 <section><div class="caption">我的书库</div><div id="views"></div></section>
 <section><div class="caption">兴趣评分</div><div class="rating"><label class="sel"><select id="rating" aria-label="兴趣评分筛选"><option value="">全部评分</option><option value="none">未评分</option><option value="any">已评分</option><option value="high">8–10 分</option><option value="mid">5–7 分</option><option value="low">1–4 分</option></select></label></div></section><section class="tracks"><div class="caption">会议赛道</div><div id="tracks"></div></section>
 <section id="cycleBlock"><div class="caption">录用批次</div><label class="sel"><select id="cycle" aria-label="录用批次"></select></label></section>
@@ -31,7 +55,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 </aside><div id="shade"></div>
 <section class="list">
 <div class="listhead flex"><button class="icon small" data-i="filter" id="filter" title="筛选" aria-label="筛选"></button><b id="listname">全部论文</b><small id="count"></small><button class="link" id="reset" hidden>重置</button><label class="sel push"><select id="order" aria-label="排序"><option value="default">官网顺序</option><option value="score">兴趣分降序</option><option value="az">标题 A–Z</option><option value="new">最近标记</option><option value="rnd">随机浏览</option></select></label></div>
-<div id="topicFilter" class="topicFilter flex"></div><div id="items" class="scroll"></div>
+<div id="facets" aria-label="研究方向细分"></div><div id="topicFilter" class="topicFilter flex"></div><div id="items" class="scroll"></div>
 <div class="pager flex"><span id="range"></span><button class="icon push" id="prevPage" aria-label="上一页" data-i="left"></button><input id="page" aria-label="输入页数后回车" inputmode="numeric"><span id="pages"></span><button class="icon" id="nextPage" aria-label="下一页" data-i="right"></button></div>
 </section>
 <section class="reader"><div class="toolbar flex">
@@ -80,15 +104,21 @@ function update(p,fields){changed(p,fields)}
 function side(){
  const n=papers.filter(p=>state(p).read).length,ct={lib:papers.length,unread:papers.length-n,read:n,star:papers.filter(p=>state(p).star).length,note:papers.filter(hasNote).length};
  $('views').innerHTML=Object.entries(views).map(([k,v])=>'<button class="'+(view===k?'on':'')+'" data-view="'+k+'">'+ico(k)+v+'<span class="count">'+num(ct[k])+'</span></button>').join('');
- $('tracks').innerHTML=Object.entries(track).map(([k,v])=>'<button class="'+k+(kind===k?' on':'')+'" data-track="'+k+'"><i class="dot"></i>'+esc(v)+'<span class="count">'+papers.filter(p=>p.k===k).length+'</span></button>').join('');
+ groupButtons();
  $('progress').textContent=num(n)+' / '+num(papers.length);$('fill').style.width=n/papers.length*100+'%';
  const counts=new Map();papers.forEach(p=>tags(p).forEach(t=>counts.set(t,(counts.get(t)||0)+1)));alltags=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
  $('tagsbox').hidden=!alltags.length;$('taglist').innerHTML=alltags.map((t,i)=>'<button data-tag="'+i+'" class="'+(tag===t?'on':'')+'">'+ico('tag')+'<span class="tagname">'+esc(t)+'</span><span class="count">'+counts.get(t)+'</span></button>').join('');
 }
 function highlighted(s,scope){if(!matchRE||!['all',scope].includes($('scope').value))return esc(s);let out='',i=0;for(const m of s.matchAll(matchRE)){out+=esc(s.slice(i,m.index))+'<mark>'+esc(m[0])+'</mark>';i=m.index+m[0].length}return out+esc(s.slice(i))}
-function badge(p){if(!p.k)return '';return '<span class="pill '+esc(p.k)+'">'+esc(track[p.k])+'</span>'}
-function match(p){
- const m=state(p);if(!checkScore(p)||(topic&&!p.top[topic[0]].includes(topic[1])))return false;if((kind&&kind!==p.k)||($('cycle').value&&p.c!==$('cycle').value)||(tag&&!tags(p).includes(tag)))return false;
+function badge(p){
+ if(p.subjects){
+  const key=kind&&p.subjects.includes(kind)?kind:p.subjects.find(k=>parentGroup(k)===kind)||p.subjects[0];
+  const parent=parentGroup(key);
+  return '<span class="pill '+(parent||'subject')+'">'+esc(parent==='llm'?'大模型 · '+track[key]:track[key])+'</span>'
+ }
+ if(!p.k)return '';return '<span class="pill '+esc(p.k)+'">'+esc(track[p.k])+'</span>'}
+function match(p,group=kind){
+ const m=state(p);if(!checkScore(p)||(topic&&!p.top[topic[0]].includes(topic[1])))return false;if((group&&!inGroup(p,group))||($('cycle').value&&p.c!==$('cycle').value)||(tag&&!tags(p).includes(tag)))return false;
  if(view==='star'&&!m.star||view==='unread'&&m.read||view==='read'&&!m.read||view==='note'&&!hasNote(p))return false;
  if(!terms.length)return true;
  let scope=$('scope').value,u=((m.note||'')+' '+(m.why||'')+' '+(m.tag||'')).toLowerCase(),s=scope==='all'?p.w+'\n'+u:scope==='note'?u:scope==='t'?(p.t+' '+p.alt+' '+p.z).toLowerCase():scope==='b'?(p.b+' '+p.zh).toLowerCase():p[scope].toLowerCase();return terms.every(t=>s.includes(t))
@@ -98,7 +128,7 @@ function refresh(wanted=null,keep=false){
  let q=$('q').value.trim();terms=Array.from(q.toLowerCase().matchAll(/"([^"]+)"|([^\s"]+)/g),m=>m[1]||m[2]);
  matchRE=terms.length?new RegExp(terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'gi'):null;
  $('clear').hidden=!q;$('slash').hidden=!!q;showFilter();$('reset').hidden=!topic&&!$('rating').value&&!q&&!kind&&!tag&&!$('cycle').value&&view==='lib';$('listname').textContent=views[view];
- results=papers.filter(match);let ord=$('order').value;
+ results=papers.filter(p=>match(p));let ord=$('order').value;
  if(ord==='score')results.sort((a,b)=>(state(b).score||0)-(state(a).score||0));if(ord==='az')results.sort((a,b)=>a.t.localeCompare(b.t,'en'));if(ord==='new')results.sort((a,b)=>(state(b).time||0)-(state(a).time||0));if(ord==='rnd')results.sort((a,b)=>a.rnd-b.rnd);
  current=results.includes(wanted)?wanted:results[0];page=Math.max(0,Math.floor(results.indexOf(current)/size));
  side();drawList(!keep);detail();filterChanged=false;if(!current)document.body.classList.remove('reading');
@@ -106,7 +136,7 @@ function refresh(wanted=null,keep=false){
 function drawList(move=false){
  let n=results.length,st=page*size;
  $('count').textContent=num(n)+' 篇';
- $('items').innerHTML=results.slice(st,st+size).map((p,i)=>'<div class="item '+(p===current?'active':'')+'" data-pos="'+(i+st)+'" tabindex="0" role="button" aria-current="'+(p===current)+'"><div class="flex">'+badge(p)+'<span class="num">'+String(p.i+1).padStart(4,'0')+'</span><span class="push"></span>'+(state(p).score?'<span class="smallscore">'+state(p).score+' 分</span>':'')+(hasNote(p)?ico('note','mini'):'')+(state(p).read?ico('read','mini'):'')+'<button aria-label="切换收藏" data-fav class="icon '+(state(p).star?'liked':'')+'">'+ico('star')+'</button></div><h3>'+highlighted(shownTitle(p),'t')+'</h3>'+(lang==='both'?'<div class="entitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="meta">'+highlighted(names(p),'a')+'</div></div>').join('')||'<div class="empty">'+ico('search')+'没有匹配的论文<button class="btn" data-reset>清空筛选</button></div>';
+ $('items').innerHTML=results.slice(st,st+size).map((p,i)=>'<div class="item '+(p===current?'active':'')+'" data-pos="'+(i+st)+'" tabindex="0" role="button" aria-current="'+(p===current)+'"><div class="flex">'+badge(p)+'<span class="num">'+String(p.i+1).padStart(4,'0')+'</span><span class="push"></span>'+(state(p).score?'<span class="smallscore">'+state(p).score+' 分</span>':'')+(hasNote(p)?ico('note','mini'):'')+(state(p).read?ico('read','mini'):'')+'<button aria-label="切换收藏" data-fav class="icon '+(state(p).star?'liked':'')+'">'+ico('star')+'</button></div><h3>'+highlighted(shownTitle(p),'t')+'</h3>'+(lang==='both'&&p.z?'<div class="entitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="meta">'+highlighted(names(p),'a')+'</div></div>').join('')||'<div class="empty">'+ico('search')+'没有匹配的论文<button class="btn" data-reset>清空筛选</button></div>';
  $('range').textContent=n?num(st+1)+'–'+num(Math.min(n,st+size))+' / '+num(n):'0 篇';$('page').value=n?page+1:0;$('page').disabled=!n;$('pages').textContent='/ '+Math.ceil(n/size);$('prevPage').disabled=!page;$('nextPage').disabled=st+size>=n;
  if(move)$('items').scrollTop=0;
  let active=$('items').querySelector('.active');if(active&&move)active.scrollIntoView({block:'nearest'});
@@ -124,14 +154,18 @@ function detail(){
  if(!p){$('paper').innerHTML='<div class="empty">'+ico('lib')+'请调整左侧筛选条件</div>';return}
  if(!mql.matches||document.body.classList.contains('reading')){store('last',p.d);if(!restoring)position(p)}
  let ppl=names(p).split(', '),preview=ppl.length>6?ppl.slice(0,5).join(', ')+' 等 '+ppl.length+' 人':ppl.join(', ');
- $('paper').innerHTML='<div class="flex">'+badge(p)+'<span class="sub">'+esc(activeSet.cycles?.[p.c])+'</span><span class="push num">#'+String(p.i+1).padStart(4,'0')+'</span></div><h1>'+highlighted(shownTitle(p),'t')+'</h1>'+(lang==='both'?'<div class="altTitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="authors"><span id="authors">'+highlighted(preview,'a')+'</span><button id="aff">作者与机构</button></div>'+
+ $('paper').innerHTML='<div class="flex" style="flex-wrap:wrap">'+badge(p)+'<span class="sub">'+esc(p.c==='symp'||p.c==='workshop'?'会议活动 · 非长文':p.subjects?'AI 候选 · 篇幅待核实':activeSet.cycles?.[p.c])+'</span><span class="push num">#'+String(p.i+1).padStart(4,'0')+'</span></div><h1>'+highlighted(shownTitle(p),'t')+'</h1>'+(lang==='both'&&p.z?'<div class="altTitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="authors"><span id="authors">'+highlighted(preview,'a')+'</span><button id="aff">作者与机构</button></div>'+
  '<div class="actions flex"><a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">'+ico('open')+'论文原文</a><button class="btn" id="copy">'+ico('copy')+'复制标题</button><button id="copydoi" class="btn" >'+(p.doi?'复制 DOI':'复制标识')+'</button><button id="collapseQA">'+(hideQA?'显示解读':'收起解读')+'</button></div>'+
- brief(p)+'<div class="abstract">'+abstracts(p)+'<div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+'</div>'+
+ subjectLinks(p)+brief(p)+'<div class="abstract">'+abstracts(p)+'<div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+(activeSet.collectionId==='cogsci-2026'?' · <a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>':'')+'</div>'+
  (p.alt?'<p class="sub" style="font-size:14px;color:var(--mut)">索引题名　'+esc(p.alt)+'</p>':'')+
  (p.dup?'<div class="sub">官网的两条相同记录已合并。</div>':'')+(p.hint?'<div class="sub">'+esc(p.hint)+'</div>':'')+'<div class="chips flex" id="chips"></div></div>';
+ if($('subjects'))$('subjects').onclick=e=>{
+  const k=e.target.closest('[data-subject]')?.dataset.subject;
+  if(k){kind=k;refresh(p);$('back').click();$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})}
+ };
  $('aff').onclick=()=>{let ex=$('aff').textContent==='作者与机构';$('authors').innerHTML=ex?p.a.split('; ').map(a=>highlighted(a,'a')).join('<br>'):highlighted(preview,'a');$('aff').textContent=ex?'收起':'作者与机构'};
  $('collapseQA').onclick=()=>{hideQA=!hideQA;store('hideQA',hideQA);$('guide').hidden=hideQA;$('collapseQA').textContent=hideQA?'显示解读':'收起解读'};
- $('copy').onclick=()=>copy(lang==='both'?p.z+'\n'+p.t:shownTitle(p));$('copydoi').onclick=()=>copy(p.doi||p.d);
+ $('copy').onclick=()=>copy(lang==='both'&&p.z?p.z+'\n'+p.t:shownTitle(p));$('copydoi').onclick=()=>copy(p.doi||p.d);
  $('why').value=state(p).why||'';$('memo').value=state(p).note||'';$('oldtitle').textContent=state(p).note?'查看已有笔记与标签':'补充笔记与标签（可选）';$('advance').disabled=$('next').disabled;rateUI();$('tags').value=state(p).tag||'';chips();saved();
 }
 function chips(){if($('chips'))$('chips').innerHTML=tags(current).map((t,i)=>'<button data-chip="'+i+'"># '+esc(t)+'</button>').join('')}
@@ -163,7 +197,7 @@ function note(show,focus=false){
 function clearAll(){topic=null;$('rating').value='';kind=tag=$('cycle').value=$('q').value='';view='lib';$('scope').value='all';$('order').value='default';refresh()}
 function closeRail(){$('rail').classList.remove('show')}
 $('views').onclick=e=>{const v=e.target.closest('[data-view]');if(v){view=v.dataset.view;refresh();closeRail()}};
-$('tracks').onclick=e=>{const v=e.target.closest('[data-track]');if(v){kind=kind===v.dataset.track?'':v.dataset.track;refresh();closeRail()}};
+$('tracks').onclick=e=>{const v=e.target.closest('[data-track]');if(v){kind=(kind===v.dataset.track||parentGroup(kind)===v.dataset.track)?'':v.dataset.track;refresh();closeRail()}};
 $('taglist').onclick=e=>{const v=e.target.closest('[data-tag]');if(v){const t=alltags[v.dataset.tag];tag=t===tag?'':t;refresh();closeRail()}};
 $('paper').onclick=e=>{let v=e.target.closest('[data-chip]');if(v){tag=tags(current)[v.dataset.chip];refresh(current);document.body.classList.remove('reading')}};
 $('items').onclick=e=>{if(e.target.closest('[data-reset]'))return clearAll();const v=e.target.closest('[data-pos]');if(!v)return;const i=+v.dataset.pos;if(e.target.closest('[data-fav]'))flip(results[i],'star');else pick(i,true)};
@@ -200,7 +234,7 @@ function download(name,content,type,base=activeSet.collectionId){const a=documen
  const retry=$('manualDownload');
  if(retry){retry.replaceChildren('如果下载未开始，请右键另存为 ',a);a.textContent=a.download}
  setTimeout(()=>{URL.revokeObjectURL(a.href);if(retry?.contains(a))retry.textContent='链接已过期，请重新下载。'},120000)}
-function csv(a){let rows=[['编号','题名','摘要','中文题名','中文摘要','研究问题','研究难点','解读依据','对象关键词分组','任务关键词分组','兴趣评分','我为什么觉得它有意思','作者与机构','赛道','批次','论文标识','DOI','链接','摘要来源','收藏','已读','标签','笔记'],...a.map(p=>[p.i+1,p.t,p.b,p.z,p.zh,p.q,p.g,p.ev.join(" "),p.top[0].join("、"),p.top[1].join("、"),state(p).score||"",state(p).why||"",p.a,track[p.k]||'',p.c,p.d,p.doi||'',p.url,p.sourceName,state(p).star?'是':'否',state(p).read?'是':'否',state(p).tag||'',state(p).note||''])];
+function csv(a){let rows=[['编号','题名','摘要','中文题名','中文摘要','研究问题','研究难点','解读依据','对象关键词分组','任务关键词分组','兴趣评分','我为什么觉得它有意思','作者与机构',activeSet.subgroups?'研究方向':'赛道',activeSet.subgroups?'官方日程':'批次','论文标识','DOI','链接','摘要来源','收藏','已读','标签','笔记'],...a.map(p=>[p.i+1,p.t,p.b,p.z,p.zh,p.q,p.g,p.ev.join(" "),p.top[0].join("、"),p.top[1].join("、"),state(p).score||"",state(p).why||"",p.a,p.subjects?p.top[0].join('、'):track[p.k]||'',p.subjects?[activeSet.cycles[p.c],p.program].join(' '):p.c,p.d,p.doi||'',p.url,p.sourceName,state(p).star?'是':'否',state(p).read?'是':'否',state(p).tag||'',state(p).note||''])];
  download(a===papers?'全部论文.csv':'筛选结果.csv','\ufeff'+rows.map(row=>row.map(x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv;charset=utf-8')}
 function md(a){download('选题笔记.md','# '+titleOf(activeSet)+' · 选题笔记\n\n'+a.map(p=>'## '+p.z+'\n\n'+p.t+'\n\n兴趣评分　'+(state(p).score||'未评分')+'\n\n我的理由　'+(state(p).why||'')+'\n\n研究问题　'+p.q+'\n\n研究难点　'+p.g+'\n\n'+names(p)+'\n\n'+track[p.k]+' · [论文原文]('+esc(p.url)+')'+(state(p).star?' · 已收藏':'')+'\n\n'+tags(p).map(t=>'#'+t).join(' ')+'\n\n'+(state(p).note||'')+'\n').join('\n---\n\n'),'text/markdown;charset=utf-8')}
 $('backup').onclick=()=>{
@@ -245,9 +279,11 @@ function setLang(value,redraw=true){
 document.querySelectorAll('[data-lang]').forEach(el=>el.onclick=()=>setLang(el.dataset.lang));
 function shownTitle(p){return lang==='en'?p.t:p.z||p.t}
 function brief(p){
+ if(!p.q&&p.subjects)return '<section class="summary" id="guide" '+(hideQA?'hidden':'')+'><h3>AI 相关线索</h3><p>'+esc(p.signals.join(' · ')||'暂无')+'</p><div>题录关键词　'+esc(p.top[1].slice(0,5).join(' · ')||'暂无')+'</div></section>';
  return '<section class="summary" id="guide" '+(hideQA?'hidden':'')+'><h3><i>1</i>这篇论文在研究什么问题？</h3><p>'+esc(p.q||'原文依据不足，尚未提炼。')+'</p><h3><i>2</i>这个问题为什么还没解决？</h3><p>'+esc(p.g||'原文依据不足，尚未提炼。')+'</p><details><summary>查看英文依据 · '+(!p.ev.length?'缺少原文证据':p.infer?'含根据任务推断的难点':'根据摘要自动提取')+'</summary><div style="margin-top:8px">题名及摘要中的相关内容如下。第二问说明论文提出时的困难，不能据此判断现在仍未解决。</div><blockquote>'+esc(p.t)+'</blockquote>'+p.ev.map(v=>'<blockquote>'+esc(v)+'</blockquote>').join('')+'</details></section>'
 }
 function abstracts(p){
+ if(!p.zh&&p.b)return '<h2 class="orig">Abstract<span>英文原文 · 暂无译文</span></h2><p lang="en">'+highlighted(p.b,'b')+'</p>';
  return (lang!=='en'?'<h2>中文摘要<span>机器翻译'+(p.verify?' · 数字或公式请对照英文':'')+'</span></h2><p class="zh" lang="zh-CN">'+highlighted(p.zh||'暂无中文翻译','b')+'</p>':'')+(lang!=='zh'?'<h2 class="orig">Abstract</h2><p lang="en">'+highlighted(p.b||'Abstract unavailable','b')+'</p>':'')
 }
 function rateUI(){
@@ -287,8 +323,8 @@ function stats(){
  let groups=[...groupMap.entries()].map(([t,all])=>[t,all,all.filter(rated)]).filter(a=>a[2].length).sort((a,b)=>b[2].length-a[2].length||average(b[2])-average(a[2]));
  modal(titleOf(activeSet)+' · 兴趣分布','<p>本届共 '+num(papers.length)+' 篇，已读 '+num(papers.filter(p=>state(p).read).length)+' 篇，未评分 '+num(papers.length-a.length)+' 篇。检索和统计仅限本届。</p><div class="tiles"><div>已评分 / 总篇数<b>'+a.length+' <small class="sub">/ '+num(papers.length)+'</small></b></div><div>平均兴趣分<b>'+average(a)+'</b></div><div>8 分及以上<b>'+high(a)+' 篇</b></div></div>'+
  '<div class="hist">'+counts.map((n,i)=>'<button title="查看 '+(i+1)+' 分论文" data-bin="'+(i+1)+'" '+(!n?'disabled':'')+'><span style="margin-top:auto">'+n+'</span><i style="height:'+(3+n/max*60)+'px"></i>'+(i+1)+'分</button>').join('')+'</div>'+
- '<div class="switch">'+['研究对象','研究任务','自定义标签'].map((s,i)=>'<button data-axis="'+i+'" class="'+(i===statsAxis?'active':'')+'">'+s+'</button>').join('')+'</div>'+
- '<p>'+(statsAxis===2?'根据你填写的标签分组。':'按英文题名和摘要开头的关键词粗分，一篇可属于多组，也可能未命中。')+'仅统计已评分论文，按样本数排序。点击组名查看原始打分。少于 5 篇的组用 * 标出。</p>'+
+ '<div class="switch">'+(activeSet.subgroups?['研究方向','原始关键词','自定义标签']:['研究对象','研究任务','自定义标签']).map((s,i)=>'<button data-axis="'+i+'" class="'+(i===statsAxis?'active':'')+'">'+s+'</button>').join('')+'</div>'+
+ '<p>'+(statsAxis===2?'根据你填写的标签分组。':activeSet.subgroups?'每篇可属于多个方向。同一方向内按论文去重。':'按英文题名和摘要开头的关键词粗分，一篇可属于多组，也可能未命中。')+'仅统计已评分论文，按样本数排序。点击组名查看原始打分。少于 5 篇的组用 * 标出。</p>'+
  (groups.length?'<div class="statrow head"><span>分组</span><span>评分 / 总数</span><span>均分</span><span>≥8 分</span></div>'+groups.map(([t,all,x],i)=>'<button class="statrow" data-group="'+i+'"><span>'+esc(t)+(x.length<5?' *':'')+'</span><span>'+x.length+' / '+all.length+'</span><b>'+average(x)+'</b><span>'+high(x)+' 篇</span></button>').join(''):'<p>'+(a.length?'这个维度暂无匹配的已评分论文。':'还没有评分。读完论文后点选 1–10 分，分组结果会自动出现。')+'</p>')+
  '<p>已评分中有 '+a.filter(p=>!(statsAxis===2?tags(p):p.top[statsAxis]).length).length+' 篇尚未分组。高、低兴趣都记录，能减少只给喜欢的论文打分带来的偏差。</p><button class="btn" id="onlyRated">查看全部已评分论文</button>');
  $('dialog').classList.add('statmodal');
