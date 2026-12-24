@@ -1,8 +1,12 @@
 # 论文阅览室
 
+[![CI](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml)
+
+[开发与测试](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [项目维护约定](AGENTS.md)
+
 用 KDD 2026 的 1,407 篇论文做选题练习。逐篇看中英文标题与摘要，先理解作者要解决的问题和难点，再写下自己感兴趣的原因，给出 1–10 分的评价。支持筛选、收藏、标签、跨设备续读、版本恢复和 OneDrive 同步文件夹备份。
 
-**这是可独立构建的第 4 版源码快照。** 论文内容随源码提供。个人阅读数据留在各自的浏览器、数据库和私有备份中。仓库没有绑定生产数据库，没有自动部署流程。
+**这里是论文阅览室的开发主仓库，起点为可独立构建的第 4 版。** 论文内容随源码提供。个人阅读数据留在各自的浏览器、数据库和私有备份中。仓库没有绑定生产数据库，没有自动部署流程。
 
 | 目标 | 从哪里开始 |
 | --- | --- |
@@ -39,4 +43,4 @@ npm.cmd run dev
 
 执行 `npm run check` 将生成 `dist/server/index.js`、验证模块并运行测试。原始第 4 版服务端产物的 SHA-256 为 `38cf2514d5f2502f61f1992c7404d4141a55447476c510b0946090bc9cca7c4c`。在 PowerShell 中执行 `Get-FileHash dist/server/index.js` 可核对未改动的快照。新增个人部署入口位于产物外部。
 
-**长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。后续更改源码需要另行提交。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。
+**长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。每次推送及 PR 自动触发测试。站点发布与代码同步分开执行。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。

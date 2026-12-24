@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check for private files and configuration
+        run: npm run check:public
       - name: Build, validate and run tests with an in-memory database
         run: npm run check
       - name: Verify the hosted build matches the portable build
