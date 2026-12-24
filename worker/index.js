@@ -1,6 +1,11 @@
 // Compiled together with the existing, self-contained reading room. No account data in the bundle.
 const page = 'SITE_HTML';
-const dois = new Set(['PAPER_IDS']);
+const chunks = 'PAPER_CHUNKS';
+const membership = 'COLLECTION_IDS';
+const legacy = 'LEGACY_ID';
+const allIds = new Set(Object.values(membership).flat());
+const oldIds = new Set(membership[legacy]);
+const oldJSON = JSON.stringify(membership[legacy]);
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const validInt=x=>Number.isSafeInteger(x)&&x>=0;
 function validRecord(m){
@@ -11,7 +16,13 @@ function validRecord(m){
 const unpack=r=>({doi:r.doi,rev:r.rev,saved:r.saved,m:JSON.parse(r.body)});
 async function api(request,db,user){
  if(!user)return json({error:'sign_in'},401);
- if(request.method!=='POST'||request.headers.get('x-desk')!=='3'||request.headers.get('content-type')!=='application/json'||['cross-site','same-site'].includes(request.headers.get('sec-fetch-site')))return json({error:'origin'},403);
+ const protocol=request.headers.get('x-desk'),modern=protocol==='4';
+ const dois=modern?allIds:oldIds;
+ // Filter before LIMIT, including backup watermarks. Newer records stay readable
+ // in v4 even if metadata has not arrived or was removed from this build.
+ const where=(alias='')=>modern?'':(' AND '+alias+'doi IN (SELECT value FROM json_each(?))');
+ const bind=(sql,...args)=>db.prepare(sql).bind(...args,...(modern?[]:[oldJSON]));
+ if(request.method!=='POST'||!['3','4'].includes(protocol)||request.headers.get('content-type')!=='application/json'||['cross-site','same-site'].includes(request.headers.get('sec-fetch-site')))return json({error:'origin'},403);
  if(Number(request.headers.get('content-length'))>1800000)return json({error:'size'},413);
  const raw=await request.text();
  if(raw.length>1700000)return json({error:'size'},413);
@@ -20,8 +31,8 @@ async function api(request,db,user){
   // Only the three substantive fields trigger a backup. A revision can clear a previous value.
   // Read the high-water mark and the changed days from a single snapshot of this owner.
   const [mark,changed]=await db.batch([
-   db.prepare('SELECT COALESCE(MAX(rev),0) AS head FROM desk_history WHERE owner=?').bind(user),
-   db.prepare(`SELECT date(h.saved / 1000,'unixepoch','+8 hours') AS day, MAX(h.rev) AS rev
+   bind('SELECT COALESCE(MAX(rev),0) AS head FROM desk_history WHERE owner=?'+where(),user),
+   bind(`SELECT date(h.saved / 1000,'unixepoch','+8 hours') AS day, MAX(h.rev) AS rev
       FROM desk_history h LEFT JOIN desk_history p
         ON p.owner=h.owner AND p.rev=(SELECT MAX(b.rev) FROM desk_history b
           WHERE b.owner=h.owner AND b.doi=h.doi AND b.rev<h.rev)
@@ -29,16 +40,16 @@ async function api(request,db,user){
        COALESCE(json_extract(h.body,'$.why'),'') != COALESCE(json_extract(p.body,'$.why'),'') OR
        COALESCE(json_extract(h.body,'$.note'),'') != COALESCE(json_extract(p.body,'$.note'),'') OR
        json_extract(h.body,'$.score') IS NOT json_extract(p.body,'$.score'))
-      GROUP BY day ORDER BY rev`).bind(user,o.after)
+      ${where('h.')} GROUP BY day ORDER BY rev`,user,o.after)
   ]);
   return json({head:mark.results[0].head,days:changed.results});
  }
  if(o?.act==='backupSnapshot'&&validInt(o.rev)&&validInt(o.after)){
   // Pin all pages to the same revision, even if new edits arrive on another device mid-export.
-  const {results}=await db.prepare(`SELECT h.rev,h.doi,h.saved,h.body FROM desk_history h
+  const {results}=await bind(`SELECT h.rev,h.doi,h.saved,h.body FROM desk_history h
    WHERE h.owner=? AND h.rev>? AND h.rev<=?
     AND NOT EXISTS (SELECT 1 FROM desk_history n WHERE n.owner=h.owner AND n.doi=h.doi AND n.rev>h.rev AND n.rev<=?)
-    ORDER BY h.rev LIMIT 60`).bind(user,o.after,o.rev,o.rev).all();
+    ${where('h.')} ORDER BY h.rev LIMIT 60`,user,o.after,o.rev,o.rev).all();
   return json({rows:results.map(unpack),more:results.length===60});
  }
  if(o?.act==='history'&&dois.has(o.doi)){
@@ -47,11 +58,16 @@ async function api(request,db,user){
  }
  if(o?.act==='pull'&&validInt(o.after)){
   // Page by revision, not by paper. A concurrent write will be included on this or a later page.
-  const [list,pos]=await db.batch([
-   db.prepare('SELECT doi,rev,body,saved FROM desk_history AS h WHERE owner=? AND rev>? AND NOT EXISTS (SELECT 1 FROM desk_history AS n WHERE n.owner=h.owner AND n.doi=h.doi AND n.rev>h.rev) ORDER BY rev LIMIT 80').bind(user,o.after),
-   db.prepare('SELECT body FROM desk_position WHERE owner=?').bind(user)
+  const [list,pos,sets]=await db.batch([
+   bind('SELECT doi,rev,body,saved FROM desk_history AS h WHERE owner=? AND rev>? AND NOT EXISTS (SELECT 1 FROM desk_history AS n WHERE n.owner=h.owner AND n.doi=h.doi AND n.rev>h.rev) '+where('h.')+' ORDER BY rev LIMIT 80',user,o.after),
+   db.prepare('SELECT body FROM desk_position WHERE owner=?').bind(user),
+   ...(modern?[db.prepare('SELECT body FROM desk_collection_position WHERE owner=? ORDER BY stamp DESC,collection_id').bind(user)]:[])
   ]);
-  return json({now:Date.now(),rows:list.results.map(unpack),more:list.results.length===80,pos:pos.results.length?JSON.parse(pos.results[0].body):null});
+  const fallback=pos.results.length?JSON.parse(pos.results[0].body):null;
+  const positions=sets?.results.map(r=>JSON.parse(r.body))||[];
+  if(modern&&fallback&&!positions.some(p=>p.collectionId===legacy))positions.push({...fallback,collectionId:legacy});
+  return json({now:Date.now(),rows:list.results.map(unpack),more:list.results.length===80,
+    pos:modern?(positions[0]||null):fallback,...(modern?{positions}:{})});
  }
  if(o?.act!=='push'||!Array.isArray(o.rows)||o.rows.length>40||(!o.rows.length&&!o.pos))return json({},400);
  const seen=new Set(),batch=[];
@@ -66,7 +82,10 @@ async function api(request,db,user){
   let p=o.pos;
   if(!dois.has(p.doi)||!validInt(p.stamp)||JSON.stringify(p).length>6000)return json({},400);
   p.stamp=Math.min(p.stamp,now+30000);
-  batch.push(db.prepare('INSERT INTO desk_position(owner,stamp,body) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp, body=excluded.body WHERE excluded.stamp>desk_position.stamp').bind(user,p.stamp,JSON.stringify(p)));
+  if(modern){
+   if(typeof p.collectionId!=='string'||!Object.hasOwn(membership,p.collectionId)||!membership[p.collectionId].includes(p.doi))return json({},400);
+   batch.push(db.prepare('INSERT INTO desk_collection_position(owner,collection_id,stamp,body) VALUES(?,?,?,?) ON CONFLICT(owner,collection_id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body WHERE excluded.stamp>desk_collection_position.stamp').bind(user,p.collectionId,p.stamp,JSON.stringify(p)));
+  }else batch.push(db.prepare('INSERT INTO desk_position(owner,stamp,body) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp, body=excluded.body WHERE excluded.stamp>desk_position.stamp').bind(user,p.stamp,JSON.stringify(p)));
  }
  const result=await db.batch(batch);
  return json({ack:o.rows.map((r,i)=>result[i].results[0]?.rev||0),saved:now});
@@ -74,6 +93,10 @@ async function api(request,db,user){
 export default {
  async fetch(request,env){
   const u=new URL(request.url);
+  if(request.method==='GET'&&Object.hasOwn(chunks,u.pathname)){
+   if(!request.headers.get('oai-authenticated-user-id'))return json({error:'sign_in'},401);
+   return new Response(chunks[u.pathname],{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+  }
   if(u.pathname==='/api/desk'){
    try{return await api(request,env.DB,request.headers.get('oai-authenticated-user-id'))}
    catch(e){console.error('desk storage unavailable',e.name);return json({error:'storage'},503)}

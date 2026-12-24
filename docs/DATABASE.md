@@ -6,7 +6,7 @@
 
 | 内容 | 存放位置 | 如何迁移 |
 | --- | --- | --- |
-| 1,407 篇论文、翻译、问题和难点 | app/index.html 的 raw JSON | 随项目构建，DOI 是关联键 |
+| 1,407 篇论文、翻译、问题和难点 | catalog 清单和分片 | 随项目构建，稳定 paperId 是关联键 |
 | 评分、兴趣理由、笔记、标签、已读、收藏 | 浏览器缓存及同步后的 desk_history | 当下状态用 JSON，全部版本需原数据库行 |
 | 上次看的论文、筛选和检索条件 | desk_position 和本地状态 | 整库路径，或手动记录 DOI 与筛选条件 |
 | 尚未同步的草稿、冲突、界面偏好 | 旧域名下的浏览器存储 | 逐设备同步并处理冲突，偏好在新站重设 |
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | rev | INTEGER PRIMARY KEY AUTOINCREMENT | 全表递增版本号，可有间隔 |
 | owner | TEXT | 受信任的用户标识，个人部署固定为 personal-v1 |
-| doi | TEXT | 与论文库完全匹配的 DOI |
+| doi | TEXT | 稳定 paperId，KDD 沿用原 DOI，其他来源可用命名空间键 |
 | body | TEXT | 下述七个字段组成的 JSON 字符串 |
 | saved | INTEGER | 服务端实际写入时间，用于按日备份 |
 
@@ -35,6 +35,10 @@
 | why / note / tag | 字符串 | 兴趣理由、笔记、标签，各最多 100,000 个 JavaScript 字符单元 |
 | read / star | 布尔值 | 已读和收藏 |
 | time | 非负安全整数 | 客户端修改时间，JSON 合并时用来判新旧 |
+
+## desk_collection_position
+
+[0001](../drizzle/0001_collection_position.sql) 只新增表。owner 与 collection_id 组成主键，stamp 最大者指示最后活动集。body 存储含 collectionId 的位置 JSON。X-Desk 4 读取所有集合的标注，缺失 KDD 位置时读取旧表。X-Desk 3 只读写 KDD 标注和旧表位置，分页前按兼容 ID 过滤。
 
 ## desk_position
 
@@ -50,7 +54,7 @@
 
 浏览器通过同源 POST 请求访问 `/api/desk`。可见页面空闲时约每 20 秒同步一次。读取按 rev 翻页，每次最多 80 篇。写入每批最多 40 篇，只有基准版本与当前版本一致时才追加。过期写入会返回零确认值，客户端通过后续拉取合并不同字段，同时修改同一字段时保留冲突供核对。历史界面一次展示单篇最近 20 个版本。
 
-手动 JSON 的格式标记为 `kdd26-desk-1`。entries 每项包含 doi、title 和上述七个 body 字段。导入会跳过待核对和时间不新的记录，按整篇合并。导入写入会产生新的修改时间和版本号。CSV 与 Markdown 用于分析，不能直接恢复。
+手动 JSON 为 `reading-room-2`，包括 scope 和 collections。entries 每项包含 paperId、可空 doi、title、成员集合和七个 body 字段。兼容 `kdd26-desk-1` 的旧 KDD DOI。每日全库快照采用独立的 ReadingRoom-v2 文件名。导入会跳过待核对和时间不新的记录，按整篇合并。导入写入会产生新的修改时间和版本号。CSV 与 Markdown 用于分析，不能直接恢复。
 
 OneDrive 备份把变化按服务器保存时间折算到上海自然日。兴趣理由、笔记或评分变化会触发备份，包括清空。只改已读、收藏、标签或阅读位置不会触发。按该日最后一次触发的版本生成全量快照，每页 60 篇，同一天更新同一文件，附带 daily 元数据。关闭浏览器后没有后台写文件的进程。遇到离线或授权失效，重新打开网页、联网并恢复授权后才能补写。
 

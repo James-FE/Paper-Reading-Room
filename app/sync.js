@@ -41,10 +41,21 @@ function editedRecord(m,fields){
 // End pure record functions
 let offset=0,after=0,connected=false,active=false,rerun=false,cloudTimer,problem='',lastOK=0,posCloud=null,firstPull=true,seed=0,interaction=false,restoring=true;
 const loadLocal=k=>{try{return JSON.parse(localStorage.getItem(prefix+k))}catch{return null}};
-let posQueue=loadLocal('outgoing'),remembered=loadLocal('position');
-const conflicts=()=>papers.filter(p=>state(p)._conf?.length);
-const queued=()=>papers.filter(p=>pending(state(p))&&!state(p)._conf?.length);
-function put(d,m){M[d]=m;store(d,m)}
+const positions=Object.assign(Object.create(null),loadLocal('positions4')||{});
+const outbox=Object.assign(Object.create(null),loadLocal('outbox4')||{});
+if(!loadLocal('positionsMigrated')){
+ for(const [key,target] of [['position',positions],['outgoing',outbox]]){
+  const pos=loadLocal(key);
+  if(pos&&collections.get(legacy).ids.has(pos.doi)&&!target[legacy])target[legacy]={...pos,collectionId:legacy}
+ }
+ if(store('positions4',positions)&&store('outbox4',outbox))store('positionsMigrated',true)
+}
+let remembered=positions[activeSet.collectionId],posQueue=Object.values(outbox)[0]||null;
+const libraryRows=()=>[...byId.values()];
+const missingCount=()=>libraryRows().filter(p=>p.unresolved&&state(p).time).length;
+const conflicts=()=>libraryRows().filter(p=>state(p)._conf?.length);
+const queued=()=>libraryRows().filter(p=>!p.unresolved&&pending(state(p))&&!state(p)._conf?.length);
+function put(d,m){M[d]=m;return store(d,m)}
 function mark(m){
  if(m?._conf?.length)return '待核对';
  if(!storage)return '本机存储异常';
@@ -53,7 +64,7 @@ function mark(m){
 }
 function paint(){
  const n=conflicts().length,q=queued().length;
- const label=n?'待核对 '+n:problem?problem:q||posQueue?'待同步':!connected?'连接中':!storage?'缓存异常':'已同步';
+ const label=n?'待核对 '+n:problem?problem:q||posQueue?'待同步':!connected?'连接中':!storage?'缓存异常':missingCount()?'缺少元数据 '+missingCount():'已同步';
  const el=$('cloud');
  el.dataset.tone=n||problem||!storage?'warn':q||posQueue||!connected?'busy':'ok';
  el.title='云端同步 · '+label;el.setAttribute('aria-label',el.title);$('cloudText').textContent=label;
@@ -78,12 +89,15 @@ function position(p){
  if(restoring||!p)return;
  interaction=true;
  const at=Math.max(Date.now()+offset,(posQueue?.stamp||0)+1);
- const pos={doi:p.d,stamp:at,kind,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:$('cycle').value,rating:$('rating').value,scope:$('scope').value,q:$('q').value.slice(0,512)};
- posQueue=remembered=pos;store('position',pos);store('outgoing',pos);plan(350)
+ const pos={collectionId:activeSet.collectionId,doi:p.d,stamp:at,kind,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:$('cycle').value,rating:$('rating').value,scope:$('scope').value,q:$('q').value.slice(0,512)};
+ positions[pos.collectionId]=outbox[pos.collectionId]=remembered=pos;
+ posQueue=Object.values(outbox)[0];store('activeSet',pos.collectionId);
+ store('positions4',positions);store('outbox4',outbox);plan(350)
 }
 function restorePosition(pos){
- if(!pos||!byId.has(pos.doi))return;
- const target=byId.get(pos.doi);
+ if(!pos||!collections.get(pos.collectionId||legacy)?.lookup?.has(pos.doi))return;
+ activate(pos.collectionId||legacy);
+ const target=visibleIds.get(pos.doi);
  restoring=true;
  try{
   kind=Object.hasOwn(track,pos.kind)?pos.kind:'';tag=typeof pos.tag==='string'?pos.tag:'';
@@ -98,7 +112,7 @@ function restorePosition(pos){
   if(current!==target){clearAll();refresh(target)}
   if(mql.matches)document.body.classList.add('reading');
   $('items').querySelector('.active')?.scrollIntoView({block:'nearest'});
-  remembered=pos;store('position',pos);store('last',target.d);
+  remembered=pos;store('activeSet',activeSet.collectionId);store('last',target.d);
  }finally{restoring=false}
 }
 function repaintRemote(){
@@ -119,7 +133,7 @@ async function requestDesk(data,keep=false){
  const body=JSON.stringify(data);
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
  try{
-  const res=await fetch('/api/desk',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','X-Desk':'3'},body,cache:'no-store',credentials:'same-origin',signal:controller.signal,keepalive:keep&&new Blob([body]).size<55000});
+  const res=await fetch('/api/desk',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','X-Desk':'4'},body,cache:'no-store',credentials:'same-origin',signal:controller.signal,keepalive:keep&&new Blob([body]).size<55000});
   if([401,403,0].includes(res.status)||res.headers.get('Content-Type')?.includes('text/html'))throw new Error('登录已失效');
   if(res.status===400||res.status===413)throw new Error('请检查记录');
   if(!res.ok)throw new Error('云端暂不可用');
@@ -132,12 +146,22 @@ async function pull(){
   while(more){
    const data=await requestDesk({act:'pull',after});
    if(!Array.isArray(data.rows))throw Error('登录已失效');
+   let cursor=after;
    for(const row of data.rows){
-    if(!byId.has(row.doi))continue;
-    const local=M[row.doi],out=reconcile(local,row);
-    if(out!==local){put(row.doi,out);dirty=true}
-    after=Math.max(after,row.rev)
+    if(!Number.isSafeInteger(row.rev)||row.rev<=cursor||typeof row.doi!=='string')throw Error('云端暂不可用');
+    const local=M[row.doi]||{},out=reconcile(local,row);
+    if(!byId.has(row.doi)&&!rememberUnknown(row.doi,out))throw Error('缓存异常');
+    if(out!==local){dirty=true;if(!put(row.doi,out))throw Error('缓存异常')}
+    else if(!storage&&!store(row.doi,out))throw Error('缓存异常');
+    cursor=row.rev
    }
+   if(data.more&&cursor<=after)throw Error('云端暂不可用');
+   after=cursor;
+   for(const pos of data.positions||[]){
+    const id=pos.collectionId;
+    if(collections.get(id)?.ids.has(pos.doi)&&(!positions[id]||positions[id].stamp<pos.stamp))positions[id]=pos
+   }
+   if(data.positions?.length)store('positions4',positions);
    if(data.now)offset=data.now-Date.now();
    posCloud=data.pos;more=data.more;
   }
@@ -162,10 +186,10 @@ async function push(){
  rows.forEach((r,i)=>{
   const m=M[r.doi],out=commitAck(m,r,data.ack[i]);if(out!==m)put(r.doi,out)
  });
- if(pos&&posQueue?.stamp===pos.stamp){
+ if(pos&&outbox[pos.collectionId]?.stamp===pos.stamp){
   if(!posCloud||pos.stamp>=posCloud.stamp)posCloud=pos;
-  posQueue=null;
-  if(loadLocal('outgoing')?.stamp===pos.stamp)store('outgoing',null)
+  delete outbox[pos.collectionId];posQueue=Object.values(outbox)[0]||null;
+  store('outbox4',outbox)
  }
  return !data.ack.includes(0)
 }
@@ -180,12 +204,15 @@ async function syncDesk(){
   await pull();
   if(firstPull){
    if(!interaction){
-    const pick=posQueue&&(!posCloud||posQueue.stamp>posCloud.stamp)?posQueue:posCloud;
-    if(pick){
-     if(posQueue&&posCloud&&posQueue.stamp<=posCloud.stamp){posQueue=null;store('outgoing',null)}
-     restorePosition(pick)
-    }else if(last&&byId.has(last)){
-     posQueue=remembered||{doi:last,stamp:1};store('outgoing',posQueue)
+    const local=Object.values(outbox).sort((a,b)=>b.stamp-a.stamp)[0];
+    const pick=local&&(!posCloud||local.stamp>posCloud.stamp)?local:posCloud;
+    if(pick&&collections.has(pick.collectionId)){
+     await ensureCollection(collections.get(pick.collectionId));
+     if(!interaction)restorePosition(pick)
+    }
+    else if(last&&visibleIds.has(last)){
+     const initial=remembered||{collectionId:activeSet.collectionId,doi:last,stamp:1};
+     outbox[initial.collectionId]=posQueue=initial;store('outbox4',outbox)
     }
    }
    firstPull=false
@@ -195,7 +222,7 @@ async function syncDesk(){
    if(i>0&&i%4===0)paint()
   }
   lastOK=Date.now();connected=true;onSyncBackup()
- }catch(e){problem=['登录已失效','云端暂不可用','请检查记录','离线'].includes(e.message)?e.message:'连接中断'}
+ }catch(e){problem=['登录已失效','云端暂不可用','请检查记录','离线','缓存异常'].includes(e.message)?e.message:'连接中断'}
  finally{active=false;paint();if(rerun){rerun=false;plan(450)}}
 }
 const timeFmt=x=>x?new Date(x).toLocaleString('zh-CN',{hour12:false}):'尚未完成';
@@ -239,13 +266,18 @@ async function versions(p){
 function syncPanel(){
  const c=conflicts(),n=queued().length,p=current,resume=byId.get(posCloud?.doi);
  const status=problem||(!storage?'本机存储异常，请保留备份':c.length?'有不同版本需要核对':active?'正在同步':n||posQueue?'正在等待上传':'已同步');
- modal('云端同步','<section class="cloudinfo"><strong>'+status+'</strong><p>最近同步　'+timeFmt(lastOK)+'</p><p>'+papers.filter(p=>state(p)._rev).length+' 篇有云端记录　·　'+n+' 篇待上传　·　'+c.length+' 篇待核对</p></section>'+
+ modal('云端同步','<section class="cloudinfo"><strong>'+status+'</strong><p>最近同步　'+timeFmt(lastOK)+'</p><p>'+libraryRows().filter(p=>state(p)._rev).length+' 篇有云端记录　·　'+n+' 篇待上传　·　'+c.length+' 篇待核对</p></section>'+
  (problem==='登录已失效'?'<p>请先导出 JSON 备份，再刷新网页并登录。</p>':'')+
  (c.length?'<h3>需要你选择的版本</h3>'+c.map((p,i)=>'<button class="conflict" data-review="'+i+'">'+esc(p.z)+'</button>').join(''):'')+
  (resume?'<h3>云端阅读位置</h3><button class="resume" id="jumpTo">#'+(resume.i+1)+'　'+esc(resume.z)+'</button>':'')+
- '<p>使用同一 ChatGPT 账号访问同一网址即可接着读。网络中断时，修改先留在浏览器里，下次联网打开会自动重试。换电脑前，请确认显示“已同步”。</p>'+
+ '<p>使用同一登录身份访问同一网址即可接着读。网络中断时，修改先留在浏览器里，下次联网打开会自动重试。换电脑前，请确认显示“已同步”。</p>'+
  '<div class="grid"><button class="btn solid" id="manualSync">立即同步</button><button class="btn" id="historyBtn" '+(!p?'disabled':'')+'>本篇历史版本</button></div><p>可在「导出与备份」中开启 OneDrive 每日自动备份。</p>');
- if(resume)$('jumpTo').onclick=()=>{$('dialog').close();restorePosition(posCloud)};
+ if(resume)$('jumpTo').onclick=async()=>{
+  const target=posCloud;
+  try{await ensureCollection(collections.get(target.collectionId))}
+  catch{say('请联网后重新加载论文集');return}
+  $('dialog').close();restorePosition(target);position(current)
+ };
  $('historyBtn').onclick=()=>versions(p);
  $('manualSync').onclick=async()=>{const b=$('manualSync');b.disabled=true;b.textContent='正在同步…';await syncDesk();if($('manualSync')===b)syncPanel()};
  document.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>reviewConflict(c[+b.dataset.review]))

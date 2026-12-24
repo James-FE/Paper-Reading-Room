@@ -1,3 +1,4 @@
+import {loadCatalog,legacy} from '../scripts/catalog/load.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -5,7 +6,7 @@ import {localDB} from '../scripts/local-db.mjs'
 import worker from '../dist/server/index.js'
 const source=fs.readFileSync('./app/sync.js','utf8');
 const {reconcile,editedRecord,commitAck,plain,pending}=new Function(source.split('// End pure record functions')[0]+';return {reconcile,editedRecord,commitAck,plain,pending}')()
-const records=JSON.parse(fs.readFileSync('./app/index.html','utf8').split('id="raw" type="application/json">')[1].split('</script>')[0])
+const records=loadCatalog().collections.find(c=>c.collectionId===legacy).papers
 const doi=records[0].d,env={DB:localDB()}
 async function call(o,user='A',status=200,origin='same-origin'){
  let r=await worker.fetch(new Request('https://test.invalid/api/desk',{method:'POST',headers:{'x-desk':'3','content-type':'application/json','sec-fetch-site':origin,'oai-authenticated-user-id':user},body:JSON.stringify(o)}),env)
@@ -81,6 +82,7 @@ test('two offline client queues: restart, reconnect, resume, merge and conflict'
   const net={onLine:true},byId=new Map(records.map(p=>[p.d,p])),M={};
   for(const p of records)M[p.d]=JSON.parse(store.get(p.d)||'{}')
   const client=new Function('papers','byId','M','saveMap','navigator','fetch',`
+   const legacy="kdd-2026",activeSet={collectionId:legacy},visibleIds=byId,collections=new Map([[legacy,{lookup:byId,ids:byId}]]),ensureCollection=async()=>{},activate=()=>{};
    const prefix='',localStorage={getItem:k=>saveMap.get(k)||null},store=(k,v)=>saveMap.set(k,JSON.stringify(v));
    const state=p=>M[p.d],storage=true,last=null,onSyncBackup=()=>{};
    const fake={selectedIndex:0,value:'',dataset:{},setAttribute(){},querySelector(){},classList:{contains(){return false}}};

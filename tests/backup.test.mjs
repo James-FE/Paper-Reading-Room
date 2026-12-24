@@ -1,3 +1,4 @@
+import {loadCatalog,legacy} from '../scripts/catalog/load.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -5,9 +6,13 @@ import {localDB} from '../scripts/local-db.mjs'
 import worker from '../dist/server/index.js'
 const src=f=>fs.readFileSync(f,'utf8')
 const html=src('app/index.html')
-const papers=JSON.parse(html.split('id="raw" type="application/json">')[1].split('</script>')[0])
-const byId=new Map(papers.map(p=>[p.d,p]))
-const {plain,backupPayload,saveDay,backupName}=new Function(src('app/sync.js').split('// End pure')[0]+src('app/backup.js').split('// End backup primitives')[0]+';return {plain,backupPayload,saveDay,backupName}')()
+const papers=loadCatalog().collections.find(c=>c.collectionId===legacy).papers
+const byId=new Map(papers.map(p=>[p.d,{...p,collections:[legacy]}]))
+const helpers=src('app/library.js')
+const entry=helpers.slice(helpers.indexOf('function recordEntry'),helpers.indexOf('function exportDesk'))
+const parser=helpers.slice(helpers.indexOf('function parseBackup'))
+const pure=src('app/sync.js').split('// End pure')[0]
+const {plain,backupPayload,saveDay,backupName}=new Function(entry+src('app/sync.js').split('// End pure')[0]+src('app/backup.js').split('// End backup primitives')[0]+';return {plain,backupPayload,saveDay,backupName}')()
 function fixture(){
  const db=localDB()
  function add(user,code,time,m){
@@ -66,10 +71,10 @@ test('rebuild 1,407 entries and validate using current import UI handler',async(
  for(let i=0;i<1407;i++)add('A',i,'2026-12-24T01:00Z',{note:'备注 #'+i,why:'中文与换行\n',score:i%10+1,tag:'例子',read:true,star:i%2===0})
  await save((await days(0)).days[0])
  const json=files.get(backupName('2026-12-24'))
- const restore=html.slice(html.indexOf("$('file').onchange=async"),html.indexOf('let lang='))
+ const restore=pure+parser+";const M={},legacy='kdd-2026';"+html.slice(html.indexOf("$('file').onchange=async"),html.indexOf('let lang='))
  const els={file:{files:[new Blob([json])]},before:{},go:{},dialog:{close(){}}},cache=new Map()
  const noop=()=>{}
- new Function('$','byId','state','modal','put','editedRecord','dump','refresh','plan','say','storage','current',restore)(k=>els[k],byId,()=>({}),t=>assert.equal(t,'确认合并备份'),(d,m)=>cache.set(d,m),(_,m)=>m,noop,noop,noop,noop,true,null)
+ new Function('$','byId','state','modal','put','unused','dump','refresh','plan','say','storage','current',restore)(k=>els[k],byId,()=>({}),t=>assert.equal(t,'确认合并备份'),(d,m)=>cache.set(d,m),(_,m)=>m,noop,noop,noop,noop,true,null)
  await els.file.onchange();els.go.onclick()
  assert.equal(cache.size,1407)
  assert.equal(cache.get(papers[1406].d).note,'备注 #1406');assert.equal(cache.get(papers[1406].d).score,7)

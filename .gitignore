@@ -36,3 +36,7 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# Only public catalog metadata and numbered paper shards
+!catalog/manifest.json
+!catalog/*/papers-[0-9][0-9][0-9].json
