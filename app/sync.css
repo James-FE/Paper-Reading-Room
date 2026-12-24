@@ -1,0 +1,21 @@
+#cloud{border:0;background:#eff8f5;color:#176853;gap:6px;white-space:nowrap;padding:7px 10px;font-weight:550}
+#cloud svg{width:18px;height:18px}
+#cloud[data-tone=warn]{background:#fff3dc;color:#955209}
+#cloud[data-tone=busy]{background:#f2f2fa;color:#534897}
+#cloud:hover{box-shadow:inset 0 0 0 1px currentColor}
+.cloudinfo{padding:14px 18px;background:#f5f5fd;border-radius:12px}
+.cloudinfo strong{color:#41358d;font-size:18px}
+.cloudinfo p{margin:5px 0}
+.resume,.conflict{text-align:left;display:block;width:100%;background:#f6f5ff;padding:12px 15px;font-size:15px;color:var(--accent);border-radius:9px;line-height:1.65;overflow-wrap:anywhere;margin:6px 0}
+.conflict{color:#824310;background:#fff5e6}
+.decision,.past{border:1px solid #dddfea;padding:12px 14px;margin:12px 0;border-radius:10px;min-width:0}
+.decision label{display:block;padding:8px;font-size:15px;cursor:pointer}
+.decision input{margin-right:8px}
+.past summary{color:var(--accent);cursor:pointer}
+.cloudvalue,.decision label div{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.65}
+.decision label div{color:#465568;padding-left:20px;max-height:220px;overflow-y:auto}
+@media(max-width:1230px){.brand span{display:none}header{gap:12px}.toptools{gap:6px}#keys{display:none}}
+@media(max-width:1040px){#stat span,#backup span{display:none}}
+@media(max-width:915px){#cloud span{display:none}#cloud{padding:6px}}
+@media(max-width:800px){.brand span{display:none}header{gap:3px}.toptools{gap:3px}}
+@media(max-width:400px){.brand{font-size:14px;gap:3px}.brand svg{display:none}.langs button{padding:4px}.toptools .btn,#cloud{padding:4px}header{padding-inline:6px}}

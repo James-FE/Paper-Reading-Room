@@ -1,0 +1,14 @@
+{
+  "name": "kdd2026-paper-desk",
+  "main": "cloudflare/entry.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kdd2026-desk",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ]
+}

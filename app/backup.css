@@ -1,0 +1,13 @@
+#autoBackup{margin:6px 0 18px;padding:16px 18px;border:1px solid #dcdff5;background:#f7f8ff;border-radius:14px;color:#2a3350}
+#autoBackup .btitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:17px}
+#autoBackup svg{color:#2165bd;width:23px;height:23px}
+#autoBackup .bflag{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:30px;font-weight:550;background:#e6eaf4;color:#49516b}
+#autoBackup .done{background:#dfefe9;color:#16634f}
+#autoBackup .warn{background:#fff0d5;color:#884811}
+#autoBackup p{font-size:14px;margin:10px 0;line-height:1.65;color:#485471;overflow-wrap:anywhere}
+#autoBackup .bktools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}
+#autoBackup .msg{color:#8c4810}
+#autoBackup details{margin:10px 0 0}
+#autoBackup summary{font-size:14px;color:#5046a1;cursor:pointer}
+#backup[data-alert="yes"]{color:#8a4808;background:#fff0d5;position:relative}
+#backup[data-alert="yes"]:after{content:"";position:absolute;top:1px;right:1px;background:#da6405;height:8px;width:8px;border-radius:50%}

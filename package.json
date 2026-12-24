@@ -1,0 +1,16 @@
+{
+  "name": "kdd-reading-room",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-local.mjs",
+    "validate": "node scripts/validate-artifact.mjs",
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && npm run validate && npm test",
+    "predev": "npm run build"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
