@@ -1,0 +1,94 @@
+[
+  {
+    "collectionId": "kdd-2026",
+    "venue": "KDD",
+    "year": 2026,
+    "asOf": "2026-12-23",
+    "version": "1.0.0",
+    "source": "https://kdd2026.kdd.org/papers/",
+    "scope": "主会录用论文，两个批次、五个赛道",
+    "count": 1407,
+    "adapter": "kdd",
+    "tracks": {
+      "rtp": "Research",
+      "ads": "Applied Data Science",
+      "dtb": "Datasets & Benchmarks",
+      "ais": "AI for Sciences",
+      "bsi": "Blue Sky Ideas"
+    },
+    "cycles": {
+      "1": "Cycle 1",
+      "2": "Cycle 2"
+    },
+    "notes": [
+      "收录 KDD 2026 官方 Papers 清单 截至 2026 年 12 月 23 日的两个批次、五个赛道，按官网展示顺序排列。未纳入独立 Workshop、教程或博士生论坛。",
+      "官网 1,415 行中有 7 行完全重复，另有 1 条因作者顺序调整而撤回的旧编号。合并后共 1,407 篇，均有英文摘要。替代编号与重复记录在对应摘要下方标注。",
+      "题名和作者以会议清单为准。按 DOI 匹配 OpenAlex（1,386 篇）和 Semantic Scholar（21 篇）。索引题名有差异时另行展示。公式、空格或符号可能因索引格式变化，引用时请核对原文。",
+      "中文为自动翻译，结合术语修订，可能有误译、公式或数字偏差。主要使用 QuickMT en-zh（CC BY 4.0）及部分标题的 Hy-MT2 译文。解读由题名和摘要自动提炼，部分另行整理，未核验全文或后续研究。请用「对照」查看英文。 · https://huggingface.co/quickmt/quickmt-en-zh",
+      "在线版按登录账号同步笔记、兴趣分、理由、已读、收藏、标签和阅读位置。离线 HTML 的旧记录需通过 JSON 导入。书库与赛道显示总数，列表显示组合筛选后的篇数。",
+      "搜索支持多词同时匹配。用英文双引号可搜索完整短语，例如 “\"time series\"”。点击选中的赛道或标签可取消筛选。"
+    ],
+    "shards": [
+      {
+        "path": "kdd-2026/papers-001.json",
+        "count": 120,
+        "sha256": "5cf3e7844b54a2cea1dd32426f6282a690978a147c4d215041881a8f87389f3c"
+      },
+      {
+        "path": "kdd-2026/papers-002.json",
+        "count": 120,
+        "sha256": "4645e8db8d6a4e771af1600604ed2e231ebff0d814ceb18f181bf80fdb7c5c1a"
+      },
+      {
+        "path": "kdd-2026/papers-003.json",
+        "count": 120,
+        "sha256": "dd3544f388fe8bd77bc50bd0b0a64130821e6d0255ed40756329c86541e0d3d1"
+      },
+      {
+        "path": "kdd-2026/papers-004.json",
+        "count": 120,
+        "sha256": "82a54f05f58c542335621443c584b368e898b944ea247db7c0965ca22230b52e"
+      },
+      {
+        "path": "kdd-2026/papers-005.json",
+        "count": 120,
+        "sha256": "fa7b753b905846aa1fa7261d01de59a5aed3de57b60be5b44040998cdca48327"
+      },
+      {
+        "path": "kdd-2026/papers-006.json",
+        "count": 120,
+        "sha256": "17aa04928733ceb27271b79582604b14fd7942c78e6329cb58350cb4e334e0cb"
+      },
+      {
+        "path": "kdd-2026/papers-007.json",
+        "count": 120,
+        "sha256": "7c25111b7794c2283cf02023192b140581ab8984317644195020831bb660d2f3"
+      },
+      {
+        "path": "kdd-2026/papers-008.json",
+        "count": 120,
+        "sha256": "7a6ef43dc16d06da8ab93766e30fa789f09a16aa323d5f334a10610e9e2d53da"
+      },
+      {
+        "path": "kdd-2026/papers-009.json",
+        "count": 120,
+        "sha256": "b2e500a359e24775728bb99412c209ed18312d36993b9c6b05c0c809bff0ef09"
+      },
+      {
+        "path": "kdd-2026/papers-010.json",
+        "count": 120,
+        "sha256": "9849ce82b3d6d5dff5c91fde4e6d3aa2165abe0fe7a0986c71ffe815859330d3"
+      },
+      {
+        "path": "kdd-2026/papers-011.json",
+        "count": 120,
+        "sha256": "55b4351eb740abd761378ad24436cdb96bf303fb7b177d135e6b2e1c5d7fad7d"
+      },
+      {
+        "path": "kdd-2026/papers-012.json",
+        "count": 87,
+        "sha256": "bf69a07d6fe68d6480e1626e4796e6f30d5dadafa8acc5d2cbf226c11d0d4be9"
+      }
+    ]
+  }
+]

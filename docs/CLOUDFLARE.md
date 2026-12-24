@@ -4,6 +4,10 @@
 
 这份指南适用于 Windows PowerShell、单人阅读、多个设备。现在只保留代码无需运行任何云端命令。从第 2 节开始会创建远程资源，请在决定迁移后再操作。GitHub 登录 Cloudflare 只解决控制台登录。个人 D1、Worker 和阅读者身份需要另行配置。旧站仍可独立使用，新站会有自己的网址。
 
+## 多会议分支升级注意事项
+
+已有 v1 库先停止写入，保留完整 D1 快照并在隔离副本执行 0001，核对历史、位置、六个标注字段和回退。获准升级后，仅对未执行过 0001 的 v1 库应用下方第二条 SQL 命令。原版 v1 只需 0000。将 /catalog/ 路径纳入整站 Access 保护，验收时测试未登录拒绝、跨集续读和全库备份。回退前再次备份，保留新表，勿用旧客户端导出覆盖全库文件。
+
 ## 1. 先准备一份可恢复的私有备份
 
 1. 在所有设备上联网打开旧站，解决「待核对」，等到「已同步到云端」。关闭其他设备的网页，暂停编辑。保留旧站访问权限。若还需要完整历史，请在旧站可访问时先处理下文的路径 B。
@@ -43,6 +47,7 @@ notepad wrangler.json
 
 ```powershell
 npx.cmd wrangler@4 d1 execute kdd2026-desk --remote --file=drizzle/0000_desk.sql
+npx.cmd wrangler@4 d1 execute kdd2026-desk --remote --file=drizzle/0001_collection_position.sql
 npx.cmd wrangler@4 d1 execute kdd2026-desk --remote --command="SELECT name FROM sqlite_master WHERE type='table'"
 ```
 

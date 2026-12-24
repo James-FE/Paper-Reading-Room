@@ -32,7 +32,8 @@ npm.cmd run dev
 
 ## 仓库内容
 
-- `app/index.html` 包含界面、交互逻辑与内嵌论文库。中译及问题解读用于初读，引用和判断研究缺口时请核对原文。数据来源见页面的「查看数据来源与说明」。论文及摘要权利归各自权利人所有。
+- [论文集清单](catalog/manifest.json) 列出各届数据、来源和分片校验值。构建时生成页面索引和按届加载的数据。详见[多会议数据约定](docs/CATALOG.md)。
+- `app/index.html` 和 `app/library.js` 提供界面、交互和论文集切换。中译及问题解读用于初读，引用和判断研究缺口时请核对原文。数据来源见页面的「查看数据来源与说明」。论文及摘要权利归各自权利人所有。
 - `app/sync.*` 和 `app/backup.*` 负责离线队列、冲突处理及按日备份。
 - `worker/index.js` 是原托管环境的请求处理与 D1 接口，依赖受信任的身份上下文。**禁止直接将该入口或编译产物单独公开部署。**
 - `cloudflare/entry.mjs` 为个人部署增加 Cloudflare Access 身份校验，配套配置是 `cloudflare/wrangler.example.json`。
@@ -41,6 +42,6 @@ npm.cmd run dev
 
 ## 复核快照
 
-执行 `npm run check` 将生成 `dist/server/index.js`、验证模块并运行测试。原始第 4 版服务端产物的 SHA-256 为 `38cf2514d5f2502f61f1992c7404d4141a55447476c510b0946090bc9cca7c4c`。在 PowerShell 中执行 `Get-FileHash dist/server/index.js` 可核对未改动的快照。新增个人部署入口位于产物外部。
+执行 `npm run check` 将生成 `dist/server/index.js`、验证模块并运行测试。原始第 4 版服务端产物的 SHA-256 为 `38cf2514d5f2502f61f1992c7404d4141a55447476c510b0946090bc9cca7c4c`。多会议开发版的产物与该历史快照不同。仅在旧版检出目录时，在 PowerShell 中执行 `Get-FileHash dist/server/index.js` 可核对未改动的快照。新增个人部署入口位于产物外部。
 
 **长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。每次推送及 PR 自动触发 Windows、Linux 和 Chromium 测试。正式版本经手动发起、自动验证后发布到 GitHub Releases。站点发布与代码同步分开执行。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。

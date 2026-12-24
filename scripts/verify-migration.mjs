@@ -1,12 +1,15 @@
+import {loadCatalog} from './catalog/load.mjs'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const fields = ['why', 'note', 'tag', 'score', 'read', 'star']
 export function records(obj, validDOIs) {
-  if (obj?.format !== 'kdd26-desk-1' || !Array.isArray(obj.entries)) throw Error('备份格式不符')
+  const modern=obj?.format==='reading-room-2'
+  if (!modern && obj?.format !== 'kdd26-desk-1' || !Array.isArray(obj.entries)) throw Error('备份格式不符')
   const map = new Map()
-  for (const [i, row] of obj.entries.entries()) {
+  for (const [i, item] of obj.entries.entries()) {
+    const row=modern?{...item,doi:item.paperId}:item
     if (!validDOIs.has(row?.doi) || map.has(row.doi) ||
         !Number.isSafeInteger(row.time) || row.time <= 0 ||
         !(row.score === null || (Number.isInteger(row.score) && row.score >= 1 && row.score <= 10)) ||
@@ -37,8 +40,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const files = process.argv.slice(2)
     if (![1,2].includes(files.length)) throw Error('用法 node scripts/verify-migration.mjs before.json [after.json]')
     if (files.length === 2 && resolve(files[0]) === resolve(files[1])) throw Error('请选择两份不同的导出文件')
-    const html = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8')
-    const ids = new Set(JSON.parse(html.split('id="raw" type="application/json">')[1].split('</script>')[0]).map(p => p.d))
+    const ids = new Set(loadCatalog().all.keys())
     const maps = files.map(f => records(JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, '')), ids))
     for (const m of maps) {
       const rows = [...m.values()]

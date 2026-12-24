@@ -136,7 +136,8 @@ test('download JSON and restore all fields into a second empty database', async 
   await page.locator('#dump').click()
   const file = await (await downloaded).path()
   const json = JSON.parse(await readFile(file,'utf8'))
-  expect(json.format).toBe('kdd26-desk-1')
+  expect(json.format).toBe('reading-room-2')
+  expect(json.scope).toBe('all')
   expect(json.entries).toMatchObject([{doi,why,note:memo,tag:'泛化',score:9,star:true,read:true}])
   const target = fork('scripts/dev.mjs', ['--port', '0'])
   try {

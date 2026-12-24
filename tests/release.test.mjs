@@ -8,7 +8,13 @@ test('compiled reader includes 1407 distinct bilingual papers with both reading 
   assert.equal(response.status,200)
   const html = await response.text()
   assert.ok(!html.includes('/* CLOUD_CODE */') && !html.includes('/* CLOUD_STYLE */'))
-  const data = JSON.parse(html.split('id="raw" type="application/json">')[1].split('</script>')[0])
+  const {manifest,legacy}=JSON.parse(html.split('id="manifest" type="application/json">')[1].split('</script>')[0])
+  const path=manifest.find(c=>c.collectionId===legacy).path
+  const url='https://example.invalid'+path
+  assert.equal((await desk.fetch(new Request(url),{})).status,401)
+  const responseData=await desk.fetch(new Request(url,{headers:{'oai-authenticated-user-id':'local'}}),{})
+  assert.equal(responseData.status,200)
+  const data=await responseData.json()
   assert.equal(data.length,1407)
   assert.equal(new Set(data.map(p=>p.d)).size,data.length)
   for (const [i,p] of data.entries()) {

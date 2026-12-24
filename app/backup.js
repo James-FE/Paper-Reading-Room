@@ -1,6 +1,6 @@
 // The only OS capability stored here is a user-selected directory handle. It stays
 // in IndexedDB in this browser. No directory path or file contents go to the server.
-function backupName(day){return 'KDD2026-阅读备份-'+day+'.json'}
+function backupName(day){return 'ReadingRoom-v2-每日-'+day+'.json'}
 async function backupPayload(day,rev,call,library){
  let after=0,entries=[],seen=new Set(),saved=0;
  for(;;){
@@ -8,14 +8,14 @@ async function backupPayload(day,rev,call,library){
   if(!rows.length&&more)throw Error('incomplete');
   for(const row of rows){
    const paper=library.get(row.doi);
-   if(!paper||seen.has(row.doi)||row.rev<=after||row.rev>rev||!row.m.time)throw Error('incomplete');
+   if(seen.has(row.doi)||row.rev<=after||row.rev>rev||!row.m.time)throw Error('incomplete');
    seen.add(row.doi);after=row.rev;saved=row.saved;
-   entries.push({doi:paper.d,title:paper.t,...plain(row.m)})
+   entries.push(recordEntry(paper||{d:row.doi,t:row.doi},row.m))
   }
   if(!more)break;
  }
  if(after!==rev||!entries.length||new Date(saved+28800000).toISOString().slice(0,10)!==day)throw Error('incomplete');
- return JSON.stringify({format:'kdd26-desk-1',daily:{day,rev,saved,timezone:'Asia/Shanghai'},entries},null,2)
+ return JSON.stringify({format:'reading-room-2',scope:'all',collections:[...new Set(entries.flatMap(e=>e.collections))],daily:{day,rev,saved,timezone:'Asia/Shanghai'},entries},null,2)
 }
 async function saveDay(folder,day,rev,payload,allowed){
  const name=backupName(day);
@@ -32,7 +32,7 @@ async function saveDay(folder,day,rev,payload,allowed){
   if(previous){
    let old;
    try{old=JSON.parse(previous)}catch{throw Error('foreign')}
-   if(old?.format!=='kdd26-desk-1'||old?.daily?.day!==day||!Number.isSafeInteger(old.daily.rev)||old.daily.rev<=0)throw Error('foreign');
+   if(old?.format!=='reading-room-2'||old?.daily?.day!==day||!Number.isSafeInteger(old.daily.rev)||old.daily.rev<=0)throw Error('foreign');
    // Only replace a snapshot if it still matches the owner's original historical data.
    // Fail closed if someone edited it, renamed another file, or the cloud has diverged.
    if(previous!==await payload(day,old.daily.rev))throw Error('foreign');
@@ -68,8 +68,14 @@ async function prefs(v){
  const db=await backupDB();
  return new Promise((resolve,reject)=>{
   const t=db.transaction('preferences',v===undefined?'readonly':'readwrite'),s=t.objectStore('preferences');
-  const r=v===undefined?s.get('daily'):v?s.put(v,'daily'):s.delete('daily');
-  t.oncomplete=()=>resolve(r.result||null);
+  const r=v===undefined?s.get('daily4'):s.put(v,'daily4');
+  if(v===undefined)r.onsuccess=()=>{
+   if(r.result!==undefined)return;
+   const old=s.get('daily');
+   old.onsuccess=()=>{if(old.result)inherited={...old.result,after:0,file:'',written:0}}
+  };
+  let inherited=null;
+  t.oncomplete=()=>resolve(r.result||inherited||null);
   t.onabort=()=>reject(t.error||Error('storage'));
  })
 }

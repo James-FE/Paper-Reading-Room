@@ -1,0 +1,115 @@
+// The v1 cache keys and raw DOI values remain usable by older installations.
+const {manifest,legacy}=JSON.parse($('manifest').textContent);
+const collections=new Map(), byId=new Map(), M=Object.create(null), prefix='kdd26.desk.v1:',size=40;
+const views={lib:'全部论文',unread:'未读',read:'已读',star:'我的收藏',note:'有笔记'};
+let activeSet,papers,track,visibleIds;
+const titleOf=c=>c.venue+' '+c.year;
+function adapt(p,c,i){
+ const d=p.paperId??p.d,doi=p.doi??(d.startsWith('10.')?d:null);
+ const url=p.url||(doi?'https://doi.org/'+doi:null);
+ const source=c.adapter==='kdd'?(p.s?'https://www.semanticscholar.org/paper/'+p.s:'https://api.openalex.org/works/'+url):p.sourceUrl||url;
+ const sourceName=c.adapter==='kdd'?(p.s?'Semantic Scholar':'OpenAlex'):p.sourceName||c.venue;
+ const hint=c.adapter==='kdd'&&d==='10.1145/3770855.3828560'?'官网标注因调整作者顺序而撤回旧编号 10.1145/3770855.3818478，此处为正式条目。':'';
+ const row={a:'',b:'',alt:'',k:'',c:'',zh:'',q:'',g:'',ev:[],top:[[],[]],...p,d,doi,url,source,sourceName,hint,i};
+ row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g].join('\n').toLowerCase();
+ return row
+}
+async function ensureCollection(c){
+ if(c.rows)return;
+ const res=await fetch(c.path,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+ if(!res.ok)throw Error('加载失败');
+ const data=await res.json();
+ if(data.length!==c.count||data.some((p,i)=>(p.paperId??p.d)!==c.items[i][0]))throw Error('目录不匹配');
+ c.rows=data.map((p,i)=>adapt(p,c,i));
+ c.lookup=new Map(c.rows.map(p=>[p.d,p]))
+}
+async function initLibrary(){
+ for(const c of manifest){
+  const id=c.collectionId;
+  collections.set(id,c);
+  $('collection').add(new Option(titleOf(c),id));
+  c.ids=new Set();
+  for(const [d,t,doi] of c.items){
+   c.ids.add(d);
+   if(!byId.has(d))byId.set(d,{d,t,z:t,doi:doi??(d.startsWith('10.')?d:null),collections:[]});
+   byId.get(d).collections.push(id)
+  }
+ }
+ for(const [id] of byId) M[id]=readCache(id)||{};
+ for(const meta of readCache('unresolved')||[]){
+  const id=meta.paperId;
+  if(!byId.has(id)&&readCache(id))rememberUnknown(id,readCache(id),meta)
+ }
+ const initial=collections.get(readCache('activeSet'))||collections.get(legacy);
+ await ensureCollection(initial);
+ activate(initial.collectionId);
+ $('collection').onchange=()=>switchCollection($('collection').value)
+}
+function readCache(k){try{return JSON.parse(localStorage.getItem(prefix+k))}catch{return null}}
+function rememberUnknown(id,m,meta={}){
+ if(!byId.has(id))byId.set(id,{d:id,t:meta.title||id,z:meta.title||id,doi:meta.doi??null,collections:meta.collections||[],unresolved:true});
+ M[id]=m;
+ return store('unresolved',[...byId.values()].filter(p=>p.unresolved).map(p=>({paperId:p.d,title:p.t,doi:p.doi,collections:p.collections})))
+}
+function activate(id){
+ activeSet=collections.get(id)||collections.get(legacy);
+ papers=activeSet.rows;track=activeSet.tracks||{};visibleIds=activeSet.lookup;
+ $('collection').value=activeSet.collectionId;
+ document.title=titleOf(activeSet)+' · 论文阅览室';
+ $('tracks').parentElement.hidden=!Object.keys(track).length;
+ const cycles=Object.entries(activeSet.cycles||{});
+ $('cycleBlock').hidden=!cycles.length;
+ $('cycle').replaceChildren(new Option('全部批次',''));
+ for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k))
+}
+async function switchCollection(id){
+ if(id===activeSet.collectionId)return;
+ note(false);closeRail();interaction=true;
+ $('collection').disabled=true;
+ const frame=document.querySelector('.frame');
+ frame.inert=true;
+ try{
+  $('cloudText').textContent='加载论文…';
+  await ensureCollection(collections.get(id))
+ }catch{
+  $('collection').value=activeSet.collectionId;
+  say('无法加载该届，请检查网络或重新登录');return
+ }finally{frame.inert=false;$('collection').disabled=false;paint()}
+ const target=positions[id];
+ restoring=true;
+ try{activate(id);clearAll();if(target)restorePosition(target)}finally{restoring=false}
+ position(current);paint()
+}
+function sourceInfo(){
+ const c=activeSet;
+ modal('数据来源与说明','<p><a href="'+esc(c.source)+'" target="_blank" rel="noopener noreferrer">'+esc(titleOf(c))+'</a> · '+num(c.count)+' 篇 · '+esc(c.asOf)+'</p><p>'+esc(c.scope)+'</p>'+(c.notes||[]).map(n=>'<p>'+esc(n)+'</p>').join(''))
+}
+function recordEntry(p,m) {
+ return {paperId:p.d,doi:p.doi??(p.d.startsWith('10.')?p.d:null),title:p.t,collections:p.collections||[],...plain(m)}
+}
+function exportDesk(scope='all'){
+ const entries=(scope==='all'?[...byId.values()]:papers.map(p=>byId.get(p.d))).filter(p=>state(p).time).map(p=>recordEntry(p,state(p)));
+ return {format:'reading-room-2',scope,collections:manifest.map(({collectionId,venue,year,version})=>({collectionId,venue,year,version})),entries}
+}
+function dump(scope='all'){
+ const obj=exportDesk(scope);
+ download('阅读备份-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(obj,null,2),'application/json',scope==='all'?'全库':scope)
+}
+function parseBackup(obj,library){
+ const modern=obj?.format==='reading-room-2';
+ if(!modern&&obj?.format!=='kdd26-desk-1'||!Array.isArray(obj.entries))throw Error('format');
+ if(modern&&(typeof obj.scope!=='string'||!Array.isArray(obj.collections)))throw Error('scope');
+ const seen=new Set();
+ return obj.entries.map(x=>{
+  const id=modern?x.paperId:x.doi;
+  if(typeof id!=='string'||! /^(10\.\d{4,9}\/|[a-z][a-z0-9-]*:)[^\s<>"]+$/.test(id)||seen.has(id))throw Error('id');
+  seen.add(id);
+  if(!Number.isSafeInteger(x.time)||x.time<=0||!(x.score==null||Number.isInteger(x.score)&&x.score>=1&&x.score<=10))throw Error('value');
+  for(const k of ['why','tag','note'])if((modern||k in x)&&(typeof x[k]!=='string'||x[k].length>100000))throw Error('text');
+  for(const k of ['read','star'])if((modern||k in x)&&typeof x[k]!=='boolean')throw Error('flag');
+  if(modern&&(!('score' in x)||!Array.isArray(x.collections)||!x.collections.every(v=>typeof v==='string')||typeof x.title!=='string'||x.doi!=null&&typeof x.doi!=='string'))throw Error('metadata');
+  const p=library.get(id);
+  if(!modern&&(!p||p.unresolved||!p.collections.includes(legacy)))throw Error('legacy id');
+  return {id,p,x}
+ })
+}
