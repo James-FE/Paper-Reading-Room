@@ -4,6 +4,7 @@ import { d1Reader } from '../scripts/deploy/d1-reader.mjs'
 import { readRecords } from '../scripts/deploy/read-records.mjs'
 import { compareRecords } from '../scripts/deploy/records.mjs'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readSite } from '../scripts/deploy/site-reader.mjs'
 import { inspect } from '../scripts/deploy/preflight.mjs'
 import { checkProduction } from '../scripts/deploy/production-check.mjs'
@@ -95,6 +96,8 @@ const registration = {account,domain,version,catalogVersion,stable,directory,con
 const plan = {level:'L1',status:'CHECK',stable,target,comparisonBase:stable,entryHash:'2'.repeat(64),
   workerHash:'3'.repeat(64),assets:[['catalog/directory/'+directory+'.json',directory]]}
 const bundle = {sha:target,kind:'portable',config,entryHash:plan.entryHash,workerHash:plan.workerHash}
+const contentPath = '/workers/scripts/reader/content/v2'
+const worker = readFileSync('dist/server/index.js','utf8')
 
 function siteFixture() {
   const calls = [], routes = {}
@@ -119,7 +122,7 @@ function siteFixture() {
     routes[base+'/subdomain'] = {result:{enabled:name==='reader',previews_enabled:false}}
     routes[base+'/schedules'] = {result:{schedules:[]}}
   }
-  routes['/workers/scripts/reader/content/v2'] = '<meta name="catalog" content="/catalog/directory/'+directory+'.json">'
+  routes[contentPath] = worker.replace(/\/catalog\/directory\/[a-f0-9]{64}\.json/,'/catalog/directory/'+directory+'.json')
   const request = async (url,init) => {
     calls.push({url,init})
     const path = url.startsWith(root+'/') ? url.slice(root.length) : url.slice('https://api.cloudflare.com/client/v4'.length)
@@ -147,7 +150,7 @@ test('Worker REST metadata proves both live versions, private catalog, single ow
 test('Worker requires an actual catalog meta pointer and unambiguous routing inventory', async () => {
   const path = '/workers/scripts/reader/content/v2'
   const s = siteFixture()
-  s.routes[path] = JSON.stringify(s.routes[path])
+  assert.ok(s.routes[path].includes('name=\\"catalog\\"'))
   assert.equal((await s.read()).directory,directory)
   for (const mutate of [
     r => { r[path] = '// /catalog/directory/'+directory+'.json' },
@@ -203,6 +206,41 @@ function productionFixture(t) {
     checkProduction(planned,{stable,version},env,main,transport,dir)
   return {site,data,run,env,request}
 }
+
+for (const [name,patch] of [
+  ['OPTIONS bypass',{options_preflight_bypass:true}],
+  ['malformed bypass flag',{options_preflight_bypass:'false'}],
+  ['embedded bypass despite independent allow',{policies:[{decision:'bypass'}]}],
+  ['conflicting embedded include',{policies:[{decision:'allow',include:[{everyone:{}}]}]}],
+  ['malformed embedded policies',{policies:{}}]
+]) test('production blocks Access '+name,async t=>{
+  const {site,run} = productionFixture(t)
+  Object.assign(site.routes['/access/apps'].result[0],patch)
+  assert.equal((await run()).status,'BLOCKED')
+})
+
+test('production accepts consistent embedded Access evidence',async t=>{
+  const {site,run} = productionFixture(t)
+  Object.assign(site.routes['/access/apps'].result[0],{options_preflight_bypass:false,
+    policies:structuredClone(site.routes['/access/apps/'+app+'/policies'].result)})
+  assert.equal((await run()).status,'CHECKED')
+})
+
+for (const [name,change] of [
+  ['line comment',(source,tag)=>source.replace(tag,'')+'\n// '+tag.replaceAll('\\"','"')],
+  ['block comment',(source,tag)=>source.replace(tag,'')+'\n/* '+tag+' */'],
+  ['HTML comment',(source,tag)=>source.replace(tag,'<!-- '+tag+' -->')],
+  ['unused page',source=>source.replace('new Response(page,','new Response("other",')],
+  ['unused tag',source=>source.replace('meta[name=catalog]','meta[name=other]')],
+  ['ambiguous tags',(source,tag)=>source.replace(tag,tag+tag)]
+]) test('production blocks catalog evidence in '+name,async t=>{
+  const {site,run} = productionFixture(t)
+  const source = site.routes[contentPath]
+  const [tag] = source.match(/<meta name=\\"catalog\\" content=\\"[^>]+>/)
+  site.routes[contentPath] = change(source,tag)
+  assert.notEqual(site.routes[contentPath],source)
+  assert.equal((await run()).status,'BLOCKED')
+})
 
 test('production check composes site, D1, local trial and final reads with separate tokens',async t=>{
   const {run,data,site} = productionFixture(t)
