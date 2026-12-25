@@ -121,7 +121,8 @@ test('P03 fixed Wrangler dry run and at most one main Worker update with preserv
     const s = simulation()
     if (mode === 'check') s.permissions.updateWorker = false
     const result = await s.run(mode)
-    assert.deepEqual(result,{status:mode === 'check' ? 'CHECKED' : 'UPDATE_REQUESTED',rollbackVersion:version})
+    assert.deepEqual(mode === 'check' ? result : result.request,
+      {status:mode === 'check' ? 'CHECKED' : 'UPDATE_REQUESTED',rollbackVersion:version})
     const deploy = ['wrangler@'+wranglerVersion,'deploy','--config','wrangler.json','--keep-vars','--message',target]
     assert.deepEqual(s.calls.filter(Array.isArray),[[...deploy,'--dry-run'],...(mode === 'publish' ? [deploy] : [])])
     assert.ok(s.calls.filter(x => x === 'mark').length >= 6)
@@ -217,4 +218,119 @@ test('M1.4 only a final live check separates the last read from the update', asy
   const update = s.calls.findIndex(c => Array.isArray(c) && !c.includes('--dry-run'))
   assert.ok(update > 1)
   assert.deepEqual(s.calls.slice(update-2,update),['mark','site'])
+})
+
+const next = '33333333-3333-4333-8333-333333333333'
+function publication(onUpdate = () => {}) {
+  const s = simulation()
+  const {io,plan,live,calls} = s
+  const hash = 'e'.repeat(64)
+  plan.assets.push(['catalog/example/index/'+hash+'.json',hash])
+  io.anonymous = () => { calls.push('anonymous'); return {status:403,body:''} }
+  const invoke = io.wrangler
+  io.wrangler = async command => {
+    const reply = await invoke(command)
+    if (command.includes('--dry-run')) return reply
+    live.traffic = [{version:next,percent:100}]
+    live.release = {version:next,previous:version,sha:target,workerHash:plan.workerHash,entryHash:plan.entryHash}
+    reply.versionId = next
+    onUpdate(s,reply)
+    return reply
+  }
+  return s
+}
+
+async function publishOnce(s) {
+  const result = await s.run('publish')
+  const updates = s.calls.filter(c => Array.isArray(c) && !c.includes('--dry-run'))
+  assert.equal(updates.length,1)
+  assert.equal(s.calls[s.calls.indexOf(updates[0])+1],'site')
+  assert.equal(result.rollbackVersion,version)
+  assert.ok(Number.isFinite(result.started) && result.ended >= result.started)
+  assert.doesNotMatch(JSON.stringify(result),/private-marker|private-bookmark|sample|fixture-db|fixture-reader/)
+  return result
+}
+
+test('P06 check actual traffic after success, failure, timeout or interruption without retry', async () => {
+  for (const update of [() => {}, (_,reply) => { reply.ok = false },
+    () => { throw Error('timeout private-marker') }, () => { throw new Error('interrupted') }]) {
+    const result = await publishOnce(publication(update))
+    assert.equal(result.status,'VERIFIED')
+    assert.equal(result.currentVersion,next)
+    assert.equal(result.access,'PROTECTED')
+    assert.equal(result.data,'MATCH')
+  }
+  const old = await publishOnce(publication(s => {
+    s.live.traffic = [{version,percent:100}]
+    delete s.live.release
+    throw Error('timeout')
+  }))
+  assert.equal(old.status,'FAILED')
+  assert.equal(old.currentVersion,version)
+  assert.ok(old.advice)
+})
+
+test('P04/P06 unknown, split, unrelated, changed or drifting deployments cannot pass', async () => {
+  for (const mutate of [
+    s => { s.io.site = () => { throw Error('private-marker') } },
+    s => { s.live.traffic = [{version:'private-marker',percent:100}] },
+    s => { s.live.traffic = [{version:next,percent:99},{version,percent:1}] },
+    s => { s.live.main = stable }, s => { s.live.release.sha = stable },
+    s => { s.live.release.previous = db }, s => { delete s.live.release },
+    s => { s.live.release.workerHash = '0'.repeat(64) },
+    s => { s.live.traffic[0].version = db },
+    s => { s.live.config.d1_databases[0].database_id = next },
+    s => { s.live.config.services[0].service = 'changed' },
+    s => { s.live.directory = '0'.repeat(64) },
+    s => { s.live.access = 'bypass' },
+    (_,reply) => { reply.versionId = db }, (_,reply) => { reply.version = 'other' },
+    s => { s.io.anonymous = () => {
+      s.live.traffic[0].version = db
+      return {status:403,body:''}
+    } }
+  ]) {
+    const result = await publishOnce(publication(mutate))
+    assert.equal(result.status,'REVIEW',String(mutate))
+    assert.ok(result.advice)
+  }
+})
+
+test('P05 compare final in-memory rows after the update and advise the owner on anomalies', async () => {
+  for (const issue of ['POSITION_CHANGED','APPENDED','HISTORY_CHANGED','READ_FAILED','ACCESS']) {
+    const row = {owner:'sample',rev:1,doi:'paper',saved:2,body:JSON.stringify({
+      note:'private-marker',score:null,why:'',time:1,tag:'',star:false,read:false
+    })}
+    const s = publication(({io,pos,head}) => {
+      if (issue === 'ACCESS') io.anonymous = () => ({status:403,body:'private-marker'})
+      if (issue === 'READ_FAILED') io.mark = () => { throw Error('private-marker') }
+      if (issue === 'APPENDED') head.counts.desk_history++
+      if (issue === 'HISTORY_CHANGED') row.body = row.body.replace('private-marker','changed')
+      if (issue === 'POSITION_CHANGED') {
+        pos.stamp = 5
+        pos.body = '{"doi":"sample","stamp":5}'
+      }
+    })
+    const {io,head,pos} = s
+    const page = io.page, mark = io.mark
+    let marks = 0
+    io.mark = id => {
+      if (++marks === 5) {
+        pos.stamp = 6
+        pos.body = '{"doi":"sample","stamp":6}'
+      }
+      return mark(id)
+    }
+    head.counts.desk_history = issue === 'APPENDED' ? 0 : 1
+    io.page = async (...args) => {
+      const response = await page(...args)
+      if (args[1] === 'desk_history' && head.counts.desk_history) response.rows = [row]
+      return response
+    }
+    const result = await publishOnce(s)
+    assert.equal(result.status,'REVIEW')
+    if (issue === 'ACCESS') assert.equal(result.access,'UNVERIFIED')
+    else assert.equal(result.data,issue)
+    assert.match(result.advice,/暂停.*活动版本.*暴露.*所有者.*回退/)
+    if (issue === 'APPENDED') assert.match(result.advice,/保留新增/)
+  }
 })
