@@ -84,6 +84,16 @@ test('G02 missing results use ci.yml, fallback requires this run and all three s
   assert.equal(await quality(env,called.get,'success'),'BLOCKED')
 })
 
+test('G02 fallback accepts only the named caller and its exact direct jobs', async () => {
+  assert.match(workflow,/^  fallback:\n    name: Fallback\n/m)
+  for (const prefix of ['Other / ','Outer / Fallback / ','Fallback / Nested / ','fallback / ','']) {
+    const f = ci()
+    for (const job of f.jobs) { job.run_id = 123; job.name = 'Fallback / '+job.name }
+    f.jobs[1].name = prefix+'Node 24 / windows-latest'
+    assert.equal(await quality(env,f.get,'success'),'BLOCKED',prefix)
+  }
+})
+
 test('G01–G03 dispatch refuses unauthorized reads and only propagates a verified gate', async () => {
   let reads = 0
   const get = path => { reads++; return ci().get(path) }
@@ -116,6 +126,19 @@ test('G04 allowlisted short summaries separate all outcomes and omit private evi
   assert.match(summary(target,{status:'VERIFIED',data:'MATCH',access:'PROTECTED'}),/100%.*绑定.*一致.*保护/s)
   assert.doesNotMatch(summary(marker,{status:marker}),/private-marker|已部署/)
   assert.doesNotMatch(summary(target,{status:'UPDATE_REQUESTED'}),/已部署/)
+})
+
+test('G04 abnormal summaries retain only valid ordered UTC times', () => {
+  const started = Date.UTC(2026,0,1), ended = started+2500
+  for (const status of ['BLOCKED','FAILED','REVIEW']) {
+    const result = actionResult(target,{status,started,ended})
+    assert.match(result.report,/2026-01-01T00:00:00\.000Z.*2026-01-01T00:00:02\.500Z/)
+    assert.doesNotMatch(result.output,/2026|started|ended/)
+  }
+  for (const bad of ['private-marker',undefined,started-1,Infinity,Number.MAX_SAFE_INTEGER]) {
+    const text = summary(target,{status:'REVIEW',started,ended:bad})
+    assert.doesNotMatch(text,/private-marker|2026-01-01|Invalid Date/)
+  }
 })
 
 test('G03–G04 only control decisions and a validated pin enter job outputs', () => {
