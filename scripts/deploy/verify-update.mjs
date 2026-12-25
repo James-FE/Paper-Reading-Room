@@ -63,13 +63,24 @@ export async function verifyUpdate({plan,registration,baseline,db,started,respon
     advice:status === 'VERIFIED' ? '核对结果并保留原版本记录。' : pause})
   try {
     report.request = {status:response?.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
-    const live = await io.site()
-    const active = activeVersion(live)
-    report.currentVersion = active
-    if (!active) return finish('REVIEW','TRAFFIC_UNKNOWN')
-    const site = checkSite(live,active)
-    if (site.status !== 'READY') return finish('REVIEW',site.reason)
-    if (active === rollbackVersion) return finish('FAILED','ORIGINAL_ACTIVE')
+    let live,active,conflict = false
+    // The first traffic read can lag the update. Repeat only the read, once.
+    for (let read = 0; read < 2; read++) {
+      live = await io.site()
+      active = activeVersion(live)
+      report.currentVersion = active
+      if (!active) return finish('REVIEW','TRAFFIC_UNKNOWN')
+      const site = checkSite(live,active)
+      if (site.status !== 'READY') return finish('REVIEW',site.reason)
+      if (active !== rollbackVersion) break
+      if (live.release && live.release.version !== active) conflict = true
+    }
+    if (active === rollbackVersion) {
+      if (conflict || response?.ok === true || response?.versionId !== undefined && response.versionId !== active
+        || response?.version !== undefined && response.version !== wranglerVersion)
+        return finish('REVIEW','CONFLICTING_EVIDENCE')
+      return finish('FAILED','ORIGINAL_ACTIVE')
+    }
     if (!matchesRelease(live.release,active,plan,rollbackVersion)
       || response?.versionId !== undefined && response.versionId !== active)
       return finish('REVIEW','UNEXPECTED_RELEASE')
