@@ -89,9 +89,9 @@ function position(p){
  if(restoring||!p)return;
  interaction=true;
  const at=Math.max(Date.now()+offset,(posQueue?.stamp||0)+1);
- const pos={collectionId:activeSet.collectionId,doi:p.d,stamp:at,kind,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:$('cycle').value,rating:$('rating').value,scope:$('scope').value,q:$('q').value.slice(0,512)};
+ const pos={collectionId:activeSet.collectionId,doi:p.d,stamp:at,kind,team:activeSet.team,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:activeSet.programGroups?$('cycle').value:activeSet.team?.cycle||'',rating:activeSet.team?.rating||'',scope:$('scope').value,q:$('q').value.slice(0,512)};
  if(activeSet.programGroups)pos.programSession=$('programSession').value;
- if(activeSet.sessions)Object.assign(pos,{venueTrack:$('venueTrack').value,slot:$('slot').value,session:$('session').value});
+ if(activeSet.sessions)Object.assign(pos,{venueTrack:activeSet.team?.venueTrack||'',slot:$('slot').value,session:$('session').value});
  positions[pos.collectionId]=outbox[pos.collectionId]=remembered=pos;
  posQueue=Object.values(outbox)[0];store('activeSet',pos.collectionId);
  store('positions4',positions);store('outbox4',outbox);plan(350)
@@ -108,6 +108,12 @@ function restorePosition(pos){
   view=Object.hasOwn(views,pos.view)?pos.view:'lib';
   for(const id of ['order','cycle','rating','scope']){
    let el=$(id);el.value=pos[id]||'';if(el.selectedIndex===-1)el.selectedIndex=0
+  }
+  if(activeSet.rows){
+   const r=panelSelections();
+   for(const key of teamInputs)if(Number.isSafeInteger(pos.team?.[key])&&pos.team?.[key]>0&&(activeSet.hasOrgs||key.endsWith('Authors')))r[key]=pos.team?.[key];
+   if(activeSet.hasOrgs&&pos.team?.unknown===true)r.unknown=true;
+   setTeam(r)
   }
   if(activeSet.programGroups)setProgramSessions(pos.programSession);
   $('q').value=typeof pos.q==='string'?pos.q:'';

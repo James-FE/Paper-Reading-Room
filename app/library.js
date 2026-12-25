@@ -12,6 +12,7 @@ function adapt(p,c,i){
  const sourceName=c.adapter==='kdd'?(p.s?'Semantic Scholar':'OpenAlex'):p.sourceName||c.venue;
  const hint=c.adapter==='kdd'&&d==='10.1145/3770855.3828560'?'官网标注因调整作者顺序而撤回旧编号 10.1145/3770855.3818478，此处为正式条目。':'';
  const row={a:'',b:'',alt:'',k:'',c:'',zh:'',q:'',g:'',ev:[],top:[[],[]],...p,d,doi,url,source,sourceName,hint,i};
+ Object.assign(row,teamInfo(row.a,c.adapter==='kdd'));
  if(c.subgroups){
   const parents=Object.entries(c.subgroups).filter(([,keys])=>keys.some(k=>p.subjects.includes(k))).map(([key])=>key);
   row.facets=[...parents,...p.subjects];
@@ -166,6 +167,7 @@ function activate(id){
  }
  activeSet=collections.get(id)||collections.get(legacy);
  papers=activeSet.rows;visibleIds=activeSet.lookup;
+ initTeam();
  // Build reader filters from actual subjects. Legacy screening codes remain source metadata.
  const directions=activeSet.subgroups&&new Set(papers.flatMap(p=>p.facets));
  track=directions?Object.fromEntries(Object.entries(activeSet.tracks).filter(([k])=>directions.has(k))):activeSet.tracks||{};
@@ -200,9 +202,12 @@ function activate(id){
   $('tracks').dataset.selection=''
  }
  setAgenda(activeSet);
- if(activeSet.sessions)$('venues').parentElement.after($('agenda'),$('tracks').parentElement,$('venueBlock'),$('cycleBlock'));
+ $('ratingBlock').before($('venueBlock'));
+ if(!provisional)$('venueBlock').before($('cycleBlock'));
+ if(activeSet.sessions)$('venues').parentElement.after($('agenda'),$('tracks').parentElement);
  else if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
- else $('rating').closest('section').after($('tracks').parentElement,$('cycleBlock'));
+ else $('teamBlock').after($('tracks').parentElement);
+ $('venues').parentElement.after($('teamBlock'));
  for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k));
  initProgram(activeSet)
 }
@@ -278,7 +283,9 @@ function groupButtons(){
  const el=$('tracks'),bar=$('facets');
  el.previousElementSibling.textContent=tree?(filtered?'研究方向 · 命中/总数':'研究方向 · 可跨组'):'会议赛道';
  bar.replaceChildren();
- if(activeSet.sessions||activeSet.programGroups)agendaFacets(bar);
+ agendaFacets(bar);
+ $('teamState').textContent=activeSet.team?'已选 '+activeCriteria(activeSet.team)+' 项':'展开';
+ if($('teamBlock').open)previewTeam();
  if(!tree){el.innerHTML=keys.map(k=>button(k)).join('');return}
  const selected=parentGroup(kind);
  const previous=el.dataset.selection;
@@ -436,7 +443,7 @@ function setAgendaPosition(pos={}){
  pick('session',pos.session)
 }
 function agendaMatch(p){
- if($('venueTrack').value&&p.k!==$('venueTrack').value)return false;
+
  const slot=$('slot').value,id=$('session').value;
  if(slot==='unknown')return !p.talk&&!p.poster;
  if(!slot&&!id)return true;
@@ -451,6 +458,14 @@ function agendaFacets(bar){
   b.onclick=()=>{onRemove();refresh()};
   bar.append(b)
  }
+ const [authors,orgs]=teamLabels(activeSet.team);
+ if(authors)chip(authors,()=>setTeam({...activeSet.team,minAuthors:null,maxAuthors:null}));
+ if(orgs)chip(orgs,()=>setTeam({...activeSet.team,minOrgs:null,maxOrgs:null,unknown:false}));
+ const r=activeSet.team;
+ if(r?.rating)chip('评分 · '+Array.from($('rating').options).find(o=>o.value===r.rating).textContent,()=>setTeam({...r,rating:''}));
+ if(r?.venueTrack)chip(activeSet.venueTracks[r.venueTrack],()=>setTeam({...r,venueTrack:''}));
+ if(r?.cycle)chip(activeSet.cycles[r.cycle],()=>setTeam({...r,cycle:''}));
+ if(!activeSet.sessions&&!activeSet.programGroups)return;
  if(activeSet.programGroups){
   const id=$('programSession').value,cycle=$('cycle').value;
   if(id)chip(activeSet.programGroups.get(id).label,()=>setProgramSessions());
@@ -462,8 +477,7 @@ function agendaFacets(bar){
   const label=s?s.name+' · '+slotTitle(id,s)+' · '+s.room:activeSet.slots.get(slot)?.label||'日程待核实';
   chip(label,()=>{$('slot').value='';setSessions()})
  }
- if($('venueTrack').value)chip(activeSet.venueTracks[$('venueTrack').value],()=>{$('venueTrack').value=''});
- if($('cycle').value)chip(activeSet.cycles[$('cycle').value],()=>{$('cycle').value=''})
+
 }
 function agendaDetails(p){
  const items=appearances(p);
