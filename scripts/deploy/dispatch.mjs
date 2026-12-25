@@ -1,12 +1,23 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { authorize,quality } from './workflow.mjs'
+import { appendFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { authorize,quality,summary } from './workflow.mjs'
 import { plan,versionId } from './plan.mjs'
 import { simulate } from './simulate.mjs'
 
 const stop = {status:'BLOCKED'}
 
-export function actionResult() { return {code:1,output:'',report:''} }
+export function actionResult(target,result) {
+  const {status,pin} = result
+  if (status === 'CHECK' && typeof pin === 'string' && /^[0-9a-f]{64}$/.test(pin))
+    return {code:0,output:'status=CHECK\npin='+pin+'\n',report:''}
+  if (status === 'PASS' || status === 'RUN_CI')
+    return {code:0,output:'status='+status+'\n',report:''}
+  const success = ['SKIPPED','CHECKED','VERIFIED'].includes(status)
+  return {code:success ? 0 : 1,output:'status='+(success ? status : 'BLOCKED')+'\n',report:summary(target,result)}
+}
 
 export async function dispatch(stage,env,get,cwd = process.cwd()) {
   try {
@@ -28,4 +39,20 @@ export async function dispatch(stage,env,get,cwd = process.cwd()) {
   } catch {
     return stop
   }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const env = process.env
+  const get = async path => {
+    const headers = env.GH_TOKEN ? {authorization:'Bearer '+env.GH_TOKEN} : {}
+    const response = await fetch('https://api.github.com/repos/'+env.GITHUB_REPOSITORY+path,
+      {headers,redirect:'error',signal:AbortSignal.timeout(15000)})
+    if (!response.ok) throw Error()
+    return response.json()
+  }
+  const result = await dispatch(process.argv[2],env,get)
+  const {code,output,report} = actionResult(env.GITHUB_SHA,result)
+  appendFileSync(env.GITHUB_OUTPUT,output)
+  if (report) appendFileSync(env.GITHUB_STEP_SUMMARY,report)
+  process.exitCode = code
 }
