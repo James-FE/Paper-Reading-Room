@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util'
 import { validAssets } from './classify.mjs'
 import { versionId } from './plan.mjs'
+import { readRecords,stableRecords } from './read-records.mjs'
 
 const blocked = reason => ({ status:'BLOCKED',reason })
 const hex = (s,n) => typeof s === 'string' && s.length === n && /^[a-f0-9]+$/.test(s)
@@ -47,4 +48,49 @@ export function inspect(evidence) {
   }
 }
 
-export async function preflight() { return blocked('NOT_IMPLEMENTED') }
+const wrangler = '4.50.0'
+
+async function verifySite(plan,registration,publish,io) {
+  const rights = await io.permissions()
+  if (rights.inspect !== true || rights.readD1 !== true || rights.bookmark !== true
+    || publish && rights.updateWorker !== true) return blocked('INSUFFICIENT_PERMISSIONS')
+  const bundle = await io.bundle()
+  const live = await io.site()
+  return inspect({plan,registration,live,bundle})
+}
+
+// Consume the trusted plan() result and protected registration, never dispatch
+// parameters for bindings or entry paths. All external operations are injected.
+export async function preflight(planned,registered,mode,io) {
+  let attempted = false
+  try {
+    if (planned.level === 'L0' && planned.status === 'SKIPPED') return {status:'SKIPPED'}
+    const publish = mode === 'publish'
+    if ((!publish && mode !== 'check') || planned.level !== 'L1' || planned.status !== 'CHECK'
+      || !hex(planned.target,40)) return blocked('NOT_ELIGIBLE')
+    const plan = structuredClone(planned), registration = structuredClone(registered)
+    const quality = await io.quality(plan.target)
+    if (quality.sha !== plan.target || quality.passed !== true) return blocked('QUALITY_FAILED')
+    const initial = await verifySite(plan,registration,publish,io)
+    if (initial.status !== 'READY') return initial
+    const db = registration.config.d1_databases[0].database_id
+    const first = await readRecords(io,db)
+    const before = await readRecords(io,db)
+    if (!stableRecords(first,before)) return blocked('DATA_UNSTABLE')
+
+    const deploy = ['wrangler@'+wrangler,'deploy','--config','wrangler.json','--keep-vars','--message',plan.target]
+    const trial = await io.wrangler([...deploy,'--dry-run'])
+    if (trial.ok !== true || trial.version !== wrangler || !equal(trial.bundle,await io.bundle()))
+      return blocked('DRY_RUN_MISMATCH')
+    if (!stableRecords(before,await readRecords(io,db))) return blocked('DATA_UNSTABLE')
+    const final = await verifySite(plan,registration,publish,io)
+    if (final.status !== 'READY') return final
+    const {rollbackVersion} = initial
+    if (!publish) return {status:'CHECKED',rollbackVersion}
+    attempted = true
+    const response = await io.wrangler(deploy)
+    return {status:response.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
+  } catch {
+    return attempted ? {status:'UNCONFIRMED',rollbackVersion:registered.version} : blocked('PREFLIGHT_INCOMPLETE')
+  }
+}
