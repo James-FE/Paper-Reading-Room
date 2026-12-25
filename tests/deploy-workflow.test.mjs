@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { authorize, quality } from '../scripts/deploy/workflow.mjs'
+
+const repo = 'James-FE/Paper-Reading-Room'
+const target = 'a'.repeat(40), other = 'b'.repeat(40)
+const env = { GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',
+  GITHUB_ACTOR:'James-FE',GITHUB_TRIGGERING_ACTOR:'James-FE',GITHUB_RUN_ATTEMPT:'1',
+  GITHUB_SHA:target,GITHUB_RUN_ID:'123',DEPLOY_MODE:'check' }
+
+test('G01 only an original owner dispatch from main with a fixed SHA and known mode is eligible', () => {
+  assert.equal(authorize(env),true)
+  assert.equal(authorize({...env,DEPLOY_MODE:'publish'}),true)
+  for (const patch of [
+    ...['push','pull_request','schedule','workflow_run','workflow_call','release'].map(GITHUB_EVENT_NAME=>({GITHUB_EVENT_NAME})),
+    {GITHUB_REPOSITORY:'fork/repo'},{GITHUB_REF:'refs/tags/main'},{GITHUB_REF:'refs/heads/dev'},
+    {GITHUB_ACTOR:'stranger'},{GITHUB_TRIGGERING_ACTOR:'stranger'},{GITHUB_RUN_ATTEMPT:'2'},
+    {GITHUB_SHA:'main'},{GITHUB_SHA:target.slice(0,7)},{DEPLOY_MODE:'force'},{DEPLOY_MODE:undefined}
+  ]) assert.equal(authorize({...env,...patch}),false)
+})
+
+function ci() {
+  const run = {id:456,run_attempt:1,path:'.github/workflows/ci.yml',event:'push',head_branch:'main',
+    head_sha:target,head_repository:{full_name:repo},repository:{full_name:repo},status:'completed',conclusion:'success'}
+  const jobs = ['Node 24 / ubuntu-latest','Node 24 / windows-latest','Chromium / browser E2E']
+    .map(name=>({name,head_sha:target,run_id:456,status:'completed',conclusion:'success'}))
+  const get = async path => path.includes('/jobs') ? {jobs,total_count:jobs.length} : {workflow_runs:[run]}
+  return {run,jobs,get}
+}
+
+test('G02 bind cached CI to this repository, workflow, event, branch, SHA, attempt and all jobs', async () => {
+  const {get} = ci(), calls = []
+  assert.equal(await quality(env,path=>{calls.push(path);return get(path)}),'PASS')
+  assert.ok(calls[0].includes('/workflows/ci.yml/runs?') && calls[0].includes('head_sha='+target))
+  assert.match(calls[1],/runs\/456\/attempts\/1\/jobs/)
+  for (const patch of [{path:'other.yml'},{head_branch:'pr'},{event:'pull_request'},{head_sha:other},
+    {head_repository:{full_name:'fork/repo'}},{repository:{full_name:'fork/repo'}},
+    {conclusion:'failure'},{conclusion:'cancelled'},{conclusion:'skipped'}]) {
+    const f = ci()
+    Object.assign(f.run,patch)
+    assert.equal(await quality(env,f.get),'BLOCKED')
+  }
+  for (const index of [0,1,2]) for (const patch of [{head_sha:other},{run_id:123},
+    {conclusion:'skipped'},{conclusion:'cancelled'},{conclusion:'failure'},{status:'in_progress'}]) {
+    const f = ci()
+    Object.assign(f.jobs[index],patch)
+    assert.equal(await quality(env,f.get),'BLOCKED')
+  }
+  assert.equal(await quality(env,()=>{throw Error('private-marker')}),'BLOCKED')
+})
+
+test('G02 missing results use ci.yml, fallback requires this run and all three successful jobs', async () => {
+  assert.equal(await quality(env,()=>({workflow_runs:[]})),'RUN_CI')
+  const f = ci()
+  f.jobs.pop()
+  assert.equal(await quality(env,f.get),'RUN_CI')
+  assert.equal(await quality(env,f.get,'success'),'BLOCKED')
+  const called = ci()
+  for (const job of called.jobs) { job.run_id = 123; job.name = 'Fallback / '+job.name }
+  for (const state of ['skipped','cancelled','failure'])
+    assert.equal(await quality(env,called.get,state),'BLOCKED')
+  assert.equal(await quality(env,called.get,'success'),'PASS')
+  called.jobs[2].conclusion = 'skipped'
+  assert.equal(await quality(env,called.get,'success'),'BLOCKED')
+})
