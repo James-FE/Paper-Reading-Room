@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { authorize, quality } from '../scripts/deploy/workflow.mjs'
+import { authorize, quality, summary } from '../scripts/deploy/workflow.mjs'
 
 const repo = 'James-FE/Paper-Reading-Room'
 const target = 'a'.repeat(40), other = 'b'.repeat(40)
@@ -62,4 +62,23 @@ test('G02 missing results use ci.yml, fallback requires this run and all three s
   assert.equal(await quality(env,called.get,'success'),'PASS')
   called.jobs[2].conclusion = 'skipped'
   assert.equal(await quality(env,called.get,'success'),'BLOCKED')
+})
+
+test('G04 allowlisted short summaries separate all outcomes and omit private evidence', () => {
+  const marker = 'private-marker SELECT * FROM desk_history'
+  const version = '11111111-1111-4111-8111-111111111111'
+  for (const [status,label] of Object.entries({SKIPPED:'跳过',CHECKED:'检查通过',BLOCKED:'阻止',
+    FAILED:'确认失败',VERIFIED:'已部署',REVIEW:'待核对'})) {
+    const result = {status,rollbackVersion:version,currentVersion:marker,advice:marker,reason:marker,
+      access:marker,body:marker,bookmark:marker,token:marker,data:marker,counts:{notes:123456}}
+    const text = summary(target,result)
+    assert.ok(text.includes(label) && text.includes('模拟') && text.includes(target))
+    assert.ok(text.includes(version) && text.includes('未验证') && text.includes('下一步'))
+    assert.doesNotMatch(text,/private-marker|SELECT|123456|desk_history/)
+    assert.ok(text.length < 400)
+  }
+  assert.match(summary(target,{status:'REVIEW',data:'APPENDED'}),/新增.*暂停/s)
+  assert.match(summary(target,{status:'VERIFIED',data:'MATCH',access:'PROTECTED'}),/100%.*绑定.*一致.*保护/s)
+  assert.doesNotMatch(summary(marker,{status:marker}),/private-marker|已部署/)
+  assert.doesNotMatch(summary(target,{status:'UPDATE_REQUESTED'}),/已部署/)
 })

@@ -48,3 +48,5 @@ export async function quality(env,get,fallback) {
     return 'BLOCKED'
   }
 }
+
+export function summary() { return '' }
