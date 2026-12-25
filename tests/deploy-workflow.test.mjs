@@ -109,6 +109,20 @@ test('G01–G03 dispatch refuses unauthorized reads and only propagates a verifi
   assert.equal(reads,2)
 })
 
+test('M1.6-A production is check-only even before CI lookup and has no simulation fallback',async () => {
+  let calls = 0
+  for (const mode of ['publish','force']) {
+    const result = await dispatch('ci',{...env,DEPLOY_TARGET:'production',DEPLOY_MODE:mode},
+      path=>{calls++;return ci().get(path)})
+    assert.equal(result.status,'BLOCKED')
+  }
+  assert.equal(calls,0)
+  const report = actionResult(target,{status:'CHECKED'},'production').report
+  assert.match(report,/只读检查/)
+  assert.doesNotMatch(report,/离线模拟|已部署/)
+  assert.equal(actionResult(target,{status:'VERIFIED'},'production').code,1)
+})
+
 test('G04 allowlisted short summaries separate all outcomes and omit private evidence', () => {
   const marker = 'private-marker SELECT * FROM desk_history'
   const version = '11111111-1111-4111-8111-111111111111'

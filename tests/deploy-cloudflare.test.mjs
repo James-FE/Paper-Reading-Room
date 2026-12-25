@@ -6,6 +6,8 @@ import { compareRecords } from '../scripts/deploy/records.mjs'
 import { createHash } from 'node:crypto'
 import { readSite } from '../scripts/deploy/site-reader.mjs'
 import { inspect } from '../scripts/deploy/preflight.mjs'
+import { checkProduction } from '../scripts/deploy/production-check.mjs'
+import { fixture } from './deploy-trial-fixture.mjs'
 
 const account = 'a'.repeat(32), database = '22222222-2222-4222-8222-222222222222'
 const root = 'https://api.cloudflare.com/client/v4/accounts/'+account
@@ -33,7 +35,7 @@ function dataFixture(change = () => {}) {
     } else throw Error(marker)
     return change({path,sql,params,result,marks}) ?? response(result)
   }
-  return {calls,reader:d1Reader({account,db,token:'fixture-read',request})}
+  return {calls,request,reader:d1Reader({account,db,token:'fixture-read',request})}
 }
 
 test('D1 REST reads fixed SELECTs in primary-key order with independently observed Time Travel windows', async () => {
@@ -165,4 +167,58 @@ test('Worker checks reject missing evidence, ambiguous bindings, public routes a
     mutate(s.routes,s.bindings)
     await assert.rejects(s.read(),{message:'SITE_UNVERIFIED'},String(mutate))
   }
+})
+
+function productionFixture(t) {
+  const {dir,p,directory:hash} = fixture(t)
+  const data = dataFixture(), site = siteFixture()
+  const path = '/workers/scripts/reader/content/v2'
+  site.routes[path] = site.routes[path].replace(directory,hash)
+  const planned = {...plan,...p,assets:[['catalog/directory/'+hash+'.json',hash]]}
+  const env = {GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:'James-FE/Paper-Reading-Room',
+    GITHUB_ACTOR:'James-FE',GITHUB_TRIGGERING_ACTOR:'James-FE',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',
+    GITHUB_SHA:p.target,CI_SHA:p.target,CI_GATE:'PASS',DEPLOY_TARGET:'production',DEPLOY_MODE:'check',
+    CF_CHECK_CONFIG:JSON.stringify({...registration,directory:hash}),CF_SITE_READ_TOKEN:'fixture-site',CF_D1_READ_TOKEN:'fixture-read'}
+  const request = (url,init) => url.includes('/d1/database/') ? data.request(url,init) : site.request(url,init)
+  const run = (main=()=>p.target,transport=request) =>
+    checkProduction(planned,{stable,version},env,main,transport,dir)
+  return {site,data,run,env,request}
+}
+
+test('production check composes site, D1, local trial and final reads with separate tokens',async t=>{
+  const {run,data,site} = productionFixture(t)
+  const result = await run()
+  assert.deepEqual(result,{status:'CHECKED',rollbackVersion:version})
+  assert.equal(data.calls.filter(c=>c.sql.includes('COUNT(*)')).length,6)
+  assert.ok(data.calls.every(c=>c.init.headers.Authorization==='Bearer fixture-read'))
+  assert.ok(site.calls.length>0 && site.calls.every(c=>c.init.headers.Authorization==='Bearer fixture-site'))
+  assert.doesNotMatch(JSON.stringify(result),/private-marker|fixture-|sample@|bookmark/)
+})
+
+test('production rejects publish, missing or shared credentials and wrong CI before I/O',async t=>{
+  const {env,run,data,site} = productionFixture(t)
+  for (const [key,value] of Object.entries({DEPLOY_MODE:'publish',DEPLOY_TARGET:'simulation',GITHUB_ACTIONS:'false',
+    CF_D1_READ_TOKEN:'',CF_SITE_READ_TOKEN:'fixture-read',GITHUB_RUN_ATTEMPT:'2',CI_SHA:stable,
+    CF_CHECK_CONFIG:JSON.stringify({...registration,version:catalogVersion})})) {
+    const original = env[key]
+    env[key] = value
+    assert.equal((await run()).status,'BLOCKED')
+    env[key] = original
+  }
+  assert.equal(data.calls.length+site.calls.length,0)
+})
+
+test('production blocks API denial and active version drift without printing the response',async t=>{
+  const {run,request} = productionFixture(t)
+  const denied = await run(()=>stable,()=>new Response(marker,{status:403}))
+  assert.equal(denied.status,'BLOCKED')
+  let reads = 0
+  const drift = await run(undefined,(url,init)=>{
+    if (url.endsWith('/reader/deployments') && ++reads === 3)
+      return response({deployments:[{strategy:'percentage',versions:[{version_id:catalogVersion,percentage:100}]}]})
+    return request(url,init)
+  })
+  assert.equal(reads,3)
+  assert.equal(drift.status,'BLOCKED')
+  assert.doesNotMatch(JSON.stringify([drift,denied]),/private-marker|fixture-|sample@|bookmark/)
 })
