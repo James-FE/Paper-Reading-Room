@@ -1,6 +1,7 @@
 import {ASSETS} from '../scripts/local-assets.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import service from '../cloudflare/catalog.mjs'
 import app from '../cloudflare/entry.mjs'
 import {localDB} from '../scripts/local-db.mjs'
 const ctx=email=>({access:{getIdentity:async()=>({email})}})
@@ -23,7 +24,7 @@ test('adapter replaces external ID and serves data only for the single personal 
 })
 
 test('real static catalog requires owner identity, even for a known hash and forged identity',async()=>{
- const env={ASSETS,OWNER_EMAIL:'owner@example.invalid'}
+ const env={ASSETS:{fetch:req=>service.fetch(req,{FILES:ASSETS})},OWNER_EMAIL:'owner@example.invalid'}
  const shell=await (await app.fetch(get(),env,ctx(env.OWNER_EMAIL))).text()
  const path=shell.match(/name="catalog" content="([^"]+)"/)[1]
  const req=()=>new Request('https://example.invalid'+path,{headers:{'oai-authenticated-user-id':'personal-v1'}})
@@ -33,7 +34,16 @@ test('real static catalog requires owner identity, even for a known hash and for
  assert.match(res.headers.get('Cache-Control'),/private/)
  assert.ok((await res.json()).manifest.length>=2)
  const config=JSON.parse((await import('node:fs')).readFileSync('cloudflare/wrangler.example.json'))
- assert.equal(config.assets.run_worker_first,true)
- assert.equal(config.assets.directory,'./dist/assets')
- assert.equal(config.assets.binding,'ASSETS')
+ const catalog=JSON.parse((await import('node:fs')).readFileSync('cloudflare/catalog.jsonc'))
+ assert.equal(config.assets,undefined)
+ assert.deepEqual(config.services,[{binding:'ASSETS',service:catalog.name}])
+ assert.equal(catalog.workers_dev,false)
+ assert.equal(catalog.preview_urls,false)
+ assert.equal(catalog.routes,undefined)
+ assert.equal(catalog.assets.run_worker_first,true)
+ assert.equal(catalog.assets.directory,'../dist/assets')
+ assert.equal(catalog.assets.binding,'FILES')
+ for(const path of ['/api/desk','/catalog/unknown.json','/']){
+  assert.equal((await env.ASSETS.fetch(new Request('https://example.invalid'+path))).status,404)
+ }
 })

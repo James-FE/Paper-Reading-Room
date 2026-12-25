@@ -53,7 +53,7 @@ npm.cmd run dev
 - `app/index.html` 和 `app/library.js` 提供界面、交互和论文集切换。中译及问题解读用于初读，引用和判断研究缺口时请核对原文。数据来源见页面的「查看数据来源与说明」。论文及摘要权利归各自权利人所有。
 - `app/sync.*` 和 `app/backup.*` 负责离线队列、冲突处理及按日备份。
 - `worker/index.js` 是原托管环境的请求处理与 D1 接口，依赖受信任的身份上下文。**禁止直接将该入口或编译产物单独公开部署。**
-- `cloudflare/entry.mjs` 为个人部署增加 Cloudflare Access 身份校验，配套配置是 `cloudflare/wrangler.example.json`。
+- `cloudflare/entry.mjs` 为个人部署增加 Cloudflare Access 身份校验，通过 ASSETS 服务绑定访问[私有论文目录](cloudflare/catalog.jsonc)。主站配置见 `cloudflare/wrangler.example.json`。
 - `drizzle/` 保存空库结构。启用数据库绑定名 `DB`。原站项目标识已在 `.openai/hosting.json` 中替换为占位符，个人部署不需要填写。
 - `scripts/` 和 `tests/` 提供构建、校验、本机预览、模拟数据库和自动化测试。
 

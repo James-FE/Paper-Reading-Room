@@ -4,21 +4,28 @@
 
 ## 静态资源升级
 
-已有站点保留原私有 wrangler.json，在顶层合并以下一项。完整示例见 [模板](../cloudflare/wrangler.example.json)。不要改数据库 ID 或重建 Access，静态资源迁移不执行 SQL。
+原网址继续只运行身份校验与阅览室程序，直接接收 Access 登录身份。用服务绑定 `ASSETS` 访问私有目录服务，目录服务用 `FILES` 读取 Workers Static Assets。不要给目录服务添加公开路由、预览网址、D1 绑定或账号密钥。不要在主站上直接挂静态资源路由，防止影响原有身份校验。
+
+已有站点保留原私有 wrangler.json，在顶层合并以下一项，移除试验版主站的 assets 字段。完整示例见 [模板](../cloudflare/wrangler.example.json)。保持数据库 ID 和 Access 配置不变。静态资源迁移不执行 SQL。
 
 ```json
 {
-  "assets": {
-    "directory": "./dist/assets",
-    "binding": "ASSETS",
-    "run_worker_first": true,
-    "html_handling": "none",
-    "not_found_handling": "none"
-  }
+  "services": [
+    { "binding": "ASSETS", "service": "reading-room-catalog-static" }
+  ]
 }
 ```
 
-构建完成后从仓库根目录部署。只有 dist/assets 可上传为静态资源，不要使用仓库根目录、dist 或原始 catalog。必须先经 Worker 身份校验，再用 ASSETS.fetch 读取分片。这些请求会调用 Worker。部署前后确认 DB、ASSETS、OWNER_EMAIL 三个绑定，且未登录用户无法直接打开目录和正文。回退请使用已记录的上一完整 Worker 版本，保留现有数据库。旧页面切换会议若遇到旧路径失效，请同步后刷新。
+在核对账号、备份和部署目标之后，首次部署或更新数据时，在仓库根目录先部署 [私有目录服务](../cloudflare/catalog.jsonc)，再发布主站。只有 dist/assets 可上传为静态资源。目录服务的相对路径从 cloudflare/ 开始解析。
+
+```powershell
+npm.cmd run check
+npx.cmd wrangler@4 deploy --config cloudflare/catalog.jsonc --dry-run
+npx.cmd wrangler@4 deploy --config cloudflare/catalog.jsonc
+npx.cmd wrangler@4 deploy --dry-run --keep-vars
+```
+
+首次迁移后，后续更换资料时建议将新目录先部署至另一个未占用的私有服务名，并修改主站私有配置的 service 指向该名称，避免旧页面短暂缺片。保留前一服务直到验收与回退窗口结束。仅更新界面且目录散列未变时可以复用现有服务。主站每次读取都先校验身份，仍消耗 Worker 请求额度。确认 DB、ASSETS、OWNER_EMAIL 三个绑定及未登录访问拒绝。回退时同时核对主站和对应目录版本，保留现有数据库。旧页面若遇到旧路径失效，请同步后刷新。
 
 ## 先判断是更新还是新建
 
