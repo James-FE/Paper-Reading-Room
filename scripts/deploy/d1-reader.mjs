@@ -42,11 +42,19 @@ export function d1Reader({account,db,token,request = fetch}) {
     }
   }
 
+  async function metadata(id) {
+    check(id)
+    const {result} = await getCloudflare(base,token,request)
+    if (result.uuid !== id || result.name !== db.database_name || result.version !== 'production') throw Error('INVALID_DB')
+  }
+
   return {
+    async probe(id) {
+      await metadata(id)
+      await current()
+    },
     async mark(id) {
-      check(id)
-      const {result} = await getCloudflare(base,token,request)
-      if (result.uuid !== id || result.name !== db.database_name || result.version !== 'production') throw Error('INVALID_DB')
+      await metadata(id)
       const {rows,window} = await select(countSQL)
       if (rows.length !== 1) throw Error('INVALID_COUNTS')
       return {bookmark:window.after,counts:rows[0]}

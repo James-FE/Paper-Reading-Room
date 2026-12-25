@@ -64,7 +64,7 @@ const dataLabels = new Map([['MATCH','一致'],['TIMESTAMP_ONLY','仅时间变�
   ['HISTORY_CHANGED','历史异常'],['POSITION_CHANGED','位置异常'],['READ_FAILED','读取失败'],['UNVERIFIABLE','无法核验']])
 
 // Never interpolate free-form errors, advice, API responses or execution logs.
-export function summary(target,result) {
+export function summary(target,result,profile) {
   const {status,rollbackVersion,currentVersion,data,access,started,ended} = result
   const [label,next] = outcomes.get(status) ?? outcomes.get('REVIEW')
   const checked = ['CHECKED','VERIFIED','FAILED'].includes(status)
@@ -73,13 +73,13 @@ export function summary(target,result) {
     && Number.isSafeInteger(started) && Number.isSafeInteger(ended)
     && started >= 0 && started <= ended && Number.isFinite(new Date(ended).getTime())
   return [
-    '### 离线模拟 · '+label,
+    (profile === 'production' ? '### 只读检查 · ' : '### 离线模拟 · ')+label,
     '目标 '+(sha(target) ? target : unknown),
     ...(showTime ? ['时间窗 '+new Date(started).toISOString()+' → '+new Date(ended).toISOString()] : []),
     '原版本 '+(versionId(rollbackVersion) ? rollbackVersion : unknown)+' → 当前 '+(versionId(currentVersion) ? currentVersion : unknown),
     '流量 '+(checked ? '100%' : unknown)+'，绑定 '+(checked ? '一致' : unknown),
     '数据 '+(dataLabels.get(data) ?? (status === 'CHECKED' ? '发布前稳定' : unknown))+
       '，访问 '+(access === 'PROTECTED' ? '保护通过' : access === 'UNVERIFIED' ? '保护未确认' : unknown),
-    '真实环境未验证。下一步建议如下。'+next
+    (profile === 'production' ? '未执行部署。' : '真实环境未验证。下一步建议如下。')+next
   ].join('\n\n')+'\n'
 }

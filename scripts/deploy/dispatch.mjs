@@ -6,10 +6,12 @@ import { fileURLToPath } from 'node:url'
 import { authorize,quality,sha,summary } from './workflow.mjs'
 import { plan,versionId } from './plan.mjs'
 import { simulate } from './simulate.mjs'
+import { checkProduction } from './production-check.mjs'
 
 const stop = {status:'BLOCKED'}
 
-export function actionResult(target,result) {
+export function actionResult(target,result,profile) {
+  if (profile === 'production' && ['VERIFIED','FAILED','REVIEW'].includes(result.status)) result = stop
   const {status,pin} = result
   if (status === 'CHECK' && typeof pin === 'string' && /^[0-9a-f]{64}$/.test(pin))
     return {code:0,output:'status=CHECK\npin='+pin+'\n',report:''}
@@ -18,16 +20,18 @@ export function actionResult(target,result) {
   if (status === 'RUN_CI') return {code:0,output:'status=RUN_CI\n',report:''}
   const success = ['SKIPPED','CHECKED','VERIFIED'].includes(status)
   const state = success || ['FAILED','REVIEW'].includes(status) ? status : 'BLOCKED'
-  return {code:success ? 0 : 1,output:'status='+state+'\n',report:summary(target,result)}
+  return {code:success ? 0 : 1,output:'status='+state+'\n',report:summary(target,result,profile)}
 }
 
 export async function dispatch(stage,env,get,cwd = process.cwd()) {
   try {
-    if (!authorize(env)) return stop
+    const profile = env.DEPLOY_TARGET ?? 'simulation'
+    if (!authorize(env) || !['simulation','production'].includes(profile)
+      || profile === 'production' && (env.GITHUB_ACTIONS !== 'true' || env.DEPLOY_MODE !== 'check')) return stop
     if (stage === 'ci') return {status:await quality(env,get,env.CI_FALLBACK)}
     if (!['plan','run'].includes(stage)) return stop
     const {GITHUB_SHA:target,DEPLOY_MODE:mode,DEPLOY_BASELINE:raw} = env
-    const pin = createHash('sha256').update(JSON.stringify([target,mode,raw])).digest('hex')
+    const pin = createHash('sha256').update(JSON.stringify([target,mode,profile,raw])).digest('hex')
     if (stage === 'run' && (env.CI_GATE !== 'PASS' || env.CI_SHA !== target || env.DEPLOY_PIN !== pin)) return stop
     const baseline = JSON.parse(raw)
     if (!versionId(baseline.version) || !sha(baseline.stable)) return stop
@@ -37,7 +41,9 @@ export async function dispatch(stage,env,get,cwd = process.cwd()) {
     if (stage === 'plan' && p.level === 'L0') return {status:'SKIPPED',rollbackVersion:baseline.version}
     if (p.level !== 'L1' || p.status !== 'CHECK') return stop
     if (stage === 'plan') return {status:'CHECK',pin}
-    return await simulate(p,baseline,mode,env.CI_SHA,async () => (await get('/git/ref/heads/main')).object.sha)
+    const main = async () => (await get('/git/ref/heads/main')).object.sha
+    if (profile === 'production') return await checkProduction(p,baseline,env,main)
+    return await simulate(p,baseline,mode,env.CI_SHA,main)
   } catch {
     return stop
   }
@@ -53,7 +59,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     return response.json()
   }
   const result = await dispatch(process.argv[2],env,get)
-  const {code,output,report} = actionResult(env.GITHUB_SHA,result)
+  const {code,output,report} = actionResult(env.GITHUB_SHA,result,env.DEPLOY_TARGET)
   appendFileSync(env.GITHUB_OUTPUT,output)
   if (report) appendFileSync(env.GITHUB_STEP_SUMMARY,report)
   process.exitCode = code
