@@ -10,9 +10,9 @@ import { localTrial } from './local-trial.mjs'
 
 const blocked = {status:'BLOCKED'}
 
-export async function checkProduction(plan,baseline,env,main,request = fetch,packageDir) {
+export async function checkProduction(plan,baseline,env,main,request,packageDir) {
   try {
-    if (!authorize(env) || env.GITHUB_ACTIONS !== 'true' || env.DEPLOY_TARGET !== 'production'
+    if (typeof request !== 'function' || !authorize(env) || env.GITHUB_ACTIONS !== 'true' || env.DEPLOY_TARGET !== 'production'
       || env.DEPLOY_MODE !== 'check' || env.GITHUB_SHA !== plan.target || env.CI_GATE !== 'PASS'
       || env.CI_SHA !== plan.target || plan.stable !== baseline.stable) return blocked
     const r = JSON.parse(env.CF_CHECK_CONFIG)

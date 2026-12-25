@@ -49,7 +49,7 @@ jobs:
       - id: plan
         env:
           DEPLOY_MODE: ${{ inputs.mode }}
-          DEPLOY_BASELINE: ${{ vars.DEPLOY_SIMULATION_BASELINE }}
+          DEPLOY_BASELINE: ${{ env.DEPLOY_TARGET == 'simulation' && vars.DEPLOY_SIMULATION_BASELINE || env.DEPLOY_TARGET == 'production' && vars.DEPLOY_BASELINE || '' }}
         run: node scripts/deploy/dispatch.mjs plan
       - id: lookup
         if: steps.plan.outputs.status == 'CHECK'
@@ -93,9 +93,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deploy/dispatch.mjs ci
       - name: Simulate preflight and verify the outcome
+        if: env.DEPLOY_TARGET == 'simulation'
         env:
           DEPLOY_MODE: ${{ inputs.mode }}
           DEPLOY_BASELINE: ${{ vars.DEPLOY_SIMULATION_BASELINE }}
+          DEPLOY_PIN: ${{ needs.prepare.outputs.pin }}
+          CI_GATE: ${{ steps.confirm.outputs.status || needs.prepare.outputs.ci }}
+          CI_SHA: ${{ steps.confirm.outputs.sha || needs.prepare.outputs.sha }}
+        run: node scripts/deploy/dispatch.mjs run
+      # Dormant until a reviewed change connects the protected environment and read transport.
+      - name: Build the checked commit without credentials
+        if: env.DEPLOY_TARGET == 'production' && inputs.mode == 'check'
+        run: node scripts/build-local.mjs
+      - name: Read-only preflight
+        if: env.DEPLOY_TARGET == 'production' && inputs.mode == 'check'
+        env:
+          DEPLOY_MODE: check
+          DEPLOY_BASELINE: ${{ vars.DEPLOY_BASELINE }}
           DEPLOY_PIN: ${{ needs.prepare.outputs.pin }}
           CI_GATE: ${{ steps.confirm.outputs.status || needs.prepare.outputs.ci }}
           CI_SHA: ${{ steps.confirm.outputs.sha || needs.prepare.outputs.sha }}

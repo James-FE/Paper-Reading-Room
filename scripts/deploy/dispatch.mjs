@@ -23,12 +23,14 @@ export function actionResult(target,result,profile) {
   return {code:success ? 0 : 1,output:'status='+state+'\n',report:summary(target,result,profile)}
 }
 
-export async function dispatch(stage,env,get,cwd = process.cwd()) {
+// The CLI intentionally supplies no Cloudflare transport until owner authorization.
+export async function dispatch(stage,env,get,cwd = process.cwd(),request) {
   try {
     const profile = env.DEPLOY_TARGET ?? 'simulation'
     if (!authorize(env) || !['simulation','production'].includes(profile)
       || profile === 'simulation' && ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG'].some(k=>Object.hasOwn(env,k))
-      || profile === 'production' && (env.GITHUB_ACTIONS !== 'true' || env.DEPLOY_MODE !== 'check')) return stop
+      || profile === 'production' && (typeof request !== 'function' || env.GITHUB_ACTIONS !== 'true'
+        || env.DEPLOY_MODE !== 'check')) return stop
     if (stage === 'ci') return {status:await quality(env,get,env.CI_FALLBACK)}
     if (!['plan','run'].includes(stage)) return stop
     const {GITHUB_SHA:target,DEPLOY_MODE:mode,DEPLOY_BASELINE:raw} = env
@@ -43,7 +45,7 @@ export async function dispatch(stage,env,get,cwd = process.cwd()) {
     if (p.level !== 'L1' || p.status !== 'CHECK') return stop
     if (stage === 'plan') return {status:'CHECK',pin}
     const main = async () => (await get('/git/ref/heads/main')).object.sha
-    if (profile === 'production') return await checkProduction(p,baseline,env,main)
+    if (profile === 'production') return await checkProduction(p,baseline,env,main,request)
     return await simulate(p,baseline,mode,env.CI_SHA,main)
   } catch {
     return stop
