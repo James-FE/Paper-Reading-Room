@@ -114,3 +114,18 @@ test('every matched CogSci program number resolves to an individual session',()=
   assert.deepEqual(parse('FT46.8'),{id:'FT.46',order:8})
   assert.equal(groups.size,74)
 })
+
+test('Chinese flash themes cover the handbook and every indexed flash session',()=>{
+  const themes=new Function(readFileSync('app/cogsci-flash.js','utf8')+';return flashTopics')()
+  assert.equal(Object.keys(themes).length,52)
+  assert.equal(Object.values(themes).reduce((sum,g)=>sum+g.listed,0),436)
+  const seen=new Map()
+  for(const p of loadCatalog().collections.find(c=>c.collectionId==='cogsci-2026').papers){
+    if(p.c!=='flash')continue
+    const key='FT.'+p.program.match(/^FT\.?(\d+)/)[1]
+    assert.match(themes[key].topic,/[一-龥]/)
+    seen.set(key,(seen.get(key)||0)+1)
+    assert.ok(seen.get(key)<=themes[key].listed)
+  }
+  assert.equal(seen.size,46)
+})

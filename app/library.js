@@ -218,7 +218,7 @@ function activate(id){
  const heading=provisional?'官方日程':'录用批次';
  $('cycleBlock').querySelector('.caption').textContent=heading;
  $('cycle').setAttribute('aria-label',heading);
- $('cycle').replaceChildren(new Option(provisional?'全部场次与主题':'全部批次',''));
+ $('cycle').replaceChildren(new Option(provisional?'全部报告类型':'全部批次',''));
  const rail=$('rail');
  rail.classList.toggle('research',!!activeSet.subgroups);
  if($('tracks').dataset.collection!==id){
@@ -230,11 +230,11 @@ function activate(id){
  $('ratingBlock').before($('venueBlock'));
  if(!provisional)$('venueBlock').before($('cycleBlock'));
  if(activeSet.sessions)$('venues').parentElement.after($('agenda'),$('tracks').parentElement);
- else if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
+ else if(provisional)$('venues').parentElement.after($('cycleBlock'),$('tracks').parentElement);
  else $('teamBlock').after($('tracks').parentElement);
  $('venues').parentElement.after($('teamBlock'),$('tagsbox'));
  $('tagsbox').open=readCache('tagOpen.'+id)===true;
- for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k));
+ if(!provisional)for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k));
  initProgram(activeSet)
 }
 async function switchCollection(id){
@@ -351,41 +351,84 @@ function programSlot(code){
  if(poster)return {id:poster[1],order:Number(poster[2])};
  return /^[SW]\d+$/.test(code)?{id:code,order:1}:null
 }
-function setProgramSessions(selected=''){
- const select=$('programSession'),cycle=$('cycle').value;
- select.replaceChildren(new Option('全部场次',''));
- select.parentElement.hidden=!activeSet.programGroups||cycle==='unknown';
- if(select.parentElement.hidden)return;
- const groups=new Map();
- for(const {id,label,type,rows} of activeSet.programGroups.values()){
-  const n=cycle?rows.filter(p=>p.c===cycle).length:rows.length;
-  if(!n)continue;
-  if(!groups.has(type)){
-   const group=document.createElement('optgroup');
-   group.label=type;groups.set(type,group);select.append(group)
+function setProgramSessions(id='',theme=''){
+ const menu=$('programSession'),type=$('cycle').value,c=activeSet;
+ menu.open=false;
+ menu.hidden=!c.programGroups||!type||type==='unknown';
+ c.sessionId='';c.posterTheme='';
+ if(menu.hidden)return;
+ const groups=[...c.programGroups.values()].filter(g=>g.type===type);
+ const selected=groups.find(g=>g.id===id);
+ const rows=selected?selected.rows:papers;
+ c.sessionId=selected?.id||'';
+ if(type==='post'&&theme.startsWith('post')&&rows.some(p=>p.c===theme))c.posterTheme=theme;
+ const topic=c.posterTheme?c.cycles[theme].split(' · ').pop():'';
+ const heading=[topic,selected?.label].filter(Boolean).join(' · ');
+ const summary=menu.querySelector('summary');
+ summary.textContent=heading||(type==='post'?'选择主题或海报场':'选择场次主题');
+ const choices=$('programChoices');
+ choices.replaceChildren();
+ const option=(title,meta,key,action,pressed=false)=>{
+  const b=document.createElement('button'),sub=document.createElement('small');
+  b.textContent=title;b.dataset.choice=key;
+  b.setAttribute('aria-pressed',String(pressed));
+  sub.textContent=meta;b.append(sub);
+  b.onclick=()=>{action();refresh();closeRail();if(!mql.matches)summary.focus({preventScroll:true})};
+  choices.append(b)
+ };
+ if(heading)option('清除场次选择','保留报告类型','',()=>setProgramSessions());
+ if(type==='post'){
+  for(const [key,label] of Object.entries(c.cycles)){
+   if(!key.startsWith('post'))continue;
+   const n=rows.filter(p=>p.c===key).length;
+   if(n)option(label.split(' · ').pop(),(selected?selected.label:'跨场主题')+' · '+n+' 篇',key,
+    ()=>setProgramSessions(c.sessionId,key),key===c.posterTheme)
   }
-  groups.get(type).append(new Option(label+' · '+n+' 条',id,false,id===selected))
  }
+ for(const g of groups){
+  const n=c.posterTheme?g.rows.filter(p=>p.c===c.posterTheme).length:g.rows.length;
+  if(!n)continue;
+  option(g.label,(topic?topic+' · ':'')+g.id+' · '+n+' 篇',g.id,
+   ()=>setProgramSessions(g.id,c.posterTheme),g===selected)
+ }
+ $('programNote').textContent=type==='flash'?'中文主题依据手册全场题目归纳，篇数仅计本库收录。':type==='post'?'主题与海报场可交叉筛选。':'篇数仅计本库收录。'
+}
+const eventTopics={S3:'人机协作与混合认知',S5:'道德认知与合作建模',S6:'词汇歧义与测量',S8:'文化与认知的整合',S9:'大模型的认知评估',W2:'问题抽象与任务表征',W3:'认知基础模型',W5:'认知科学与 AI 对齐'};
+const programTypes={talk:'口头报告',flash:'闪电报告',post:'海报展示',symp:'专题研讨会',workshop:'工作坊',unknown:'未匹配日程'};
+function programType(k){
+ return k?.startsWith('talk')?'talk':k?.startsWith('post')?'post':k
 }
 function initProgram(c){
- if(c.collectionId==='cogsci-2026'&&!c.programGroups){
-  const groups=new Map();
-  for(const p of papers){
-   if(!p.slot)continue;
-   const id=p.slot.id,poster=id.startsWith('P'),name=c.cycles[p.c];
-   const type=poster?'海报':name.split(' · ')[0];
-   const label=id+' · '+(poster?'海报场':name.split(' · ').pop());
-   if(!groups.has(id))groups.set(id,{id,type,label,rows:[]});
-   groups.get(id).rows.push(p)
+ if(c.collectionId==='cogsci-2026'){
+  if(!c.programGroups){
+   const groups=new Map();
+   for(const p of papers){
+    if(!p.slot)continue;
+    const id=p.slot.id,type=programType(p.c);
+    const label=flashTopics[id]?.topic||eventTopics[id]||(type==='post'?'第 '+id.slice(1)+' 场海报':c.cycles[p.c].split(' · ').pop());
+    if(!groups.has(id))groups.set(id,{id,type,label,rows:[]});
+    groups.get(id).rows.push(p)
+   }
+   c.programGroups=new Map([...groups].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})))
   }
-  c.programGroups=new Map([...groups].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})))
+  for(const [type,label] of Object.entries(programTypes)){
+   const n=papers.filter(p=>programType(p.c)===type).length;
+   if(n)$('cycle').add(new Option(label+' · '+n+' 篇',type))
+  }
  }
  setProgramSessions()
 }
+function restoreProgram(id,cycle){
+ const groups=activeSet.programGroups;
+ // Older positions store talk12 or postA in cycle, or just a handbook session ID.
+ const g=groups.get(id)||[...groups.values()].find(g=>g.type==='talk'&&g.rows[0].c===cycle);
+ $('cycle').value=g?.type||programType(cycle)||'';
+ if($('cycle').selectedIndex<0)$('cycle').value='';
+ setProgramSessions(g?.id,cycle||'')
+}
 function enterProgram(id,cycle=''){
  resetFilters();
- $('cycle').value=cycle;
- setProgramSessions(id);
+ restoreProgram(id,cycle);
  refresh();$('back').click()
 }
 function programInfo(p){
@@ -395,8 +438,10 @@ function programInfo(p){
  const code=p.program?.replace(/^S(?=\d)/,'Symposium ').replace(/^W(?=\d)/,'Workshop ');
  if(!p.slot)return '<div class="program">'+esc(label)+'</div>';
  const {id}=p.slot,group=activeSet.programGroups.get(id);
+ const topic=flashTopics[id]?.topic||eventTopics[id];
+ const title=topic?topic+' · '+label:label;
  const inTheme=id.startsWith('P')?'<button data-program="'+id+'" data-theme="'+p.c+'">同场同主题</button>':'';
- return '<div class="program"><a href="'+esc(activeSet.programUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' · '+esc(code)+'</a>'+
+ return '<div class="program"><a href="'+esc(activeSet.programUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+' <small>'+esc(code)+'</small>'+'</a>'+
   '<button data-program="'+id+'" title="清除其他筛选，按手册编号查看本库收录的同场记录">看整场 · '+group.rows.length+' 条 '+ico('right','caret')+'</button>'+inTheme+'</div>'
 }
 function subjectLinks(p){
@@ -494,9 +539,10 @@ function agendaFacets(bar){
  if(r?.cycle)chip(activeSet.cycles[r.cycle],()=>setTeam({...r,cycle:''}));
  if(!activeSet.sessions&&!activeSet.programGroups)return;
  if(activeSet.programGroups){
-  const id=$('programSession').value,cycle=$('cycle').value;
-  if(id)chip(activeSet.programGroups.get(id).label,()=>setProgramSessions());
-  if(cycle)chip(activeSet.cycles[cycle],()=>{$('cycle').value='';setProgramSessions(id)});
+  const {sessionId:id,posterTheme:theme}=activeSet,type=$('cycle').value;
+  if(id)chip(activeSet.programGroups.get(id).label,()=>restoreProgram('',theme));
+  if(theme)chip(activeSet.cycles[theme],()=>restoreProgram(id,''));
+  if(type&&!id&&!theme)chip(programTypes[type],()=>restoreProgram('',''));
   return
  }
  const id=$('session').value,slot=$('slot').value,s=activeSet.sessions[id];

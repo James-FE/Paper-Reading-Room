@@ -90,7 +90,10 @@ function position(p){
  interaction=true;
  const at=Math.max(Date.now()+offset,(posQueue?.stamp||0)+1);
  const pos={collectionId:activeSet.collectionId,doi:p.d,stamp:at,kind,team:activeSet.team,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:activeSet.programGroups?$('cycle').value:activeSet.team?.cycle||'',rating:activeSet.team?.rating||'',scope:$('scope').value,q:$('q').value.slice(0,512)};
- if(activeSet.programGroups)pos.programSession=$('programSession').value;
+ if(activeSet.programGroups){
+  pos.programSession=activeSet.sessionId;
+  if(activeSet.posterTheme)pos.cycle=activeSet.posterTheme
+ }
  if(activeSet.sessions)Object.assign(pos,{venueTrack:activeSet.team?.venueTrack||'',slot:$('slot').value,session:$('session').value});
  positions[pos.collectionId]=outbox[pos.collectionId]=remembered=pos;
  posQueue=Object.values(outbox)[0];store('activeSet',pos.collectionId);
@@ -115,7 +118,7 @@ function restorePosition(pos){
    if(activeSet.hasOrgs&&pos.team?.unknown===true)r.unknown=true;
    setTeam(r)
   }
-  if(activeSet.programGroups)setProgramSessions(pos.programSession);
+  if(activeSet.programGroups)restoreProgram(pos.programSession,pos.cycle);
   $('q').value=typeof pos.q==='string'?pos.q:'';
   if($('order').value==='rnd')randomOrder(pos.seed);
   const pendingSearch=refresh(target);

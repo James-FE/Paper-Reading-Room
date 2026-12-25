@@ -53,7 +53,17 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 @media(max-width:800px){.research #tracks summary,.research #tracks .subtracks button{min-height:42px}}
 .research #cycle,#programSession{font-size:14px;text-overflow:ellipsis;min-width:0}
 #cycleBlock .sel[hidden]{display:none}
-#cycleBlock .sel+.sel{margin-top:7px}
+#programSession{margin:7px 6px 0;border:1px solid var(--line);border-radius:9px;background:white}
+#programSession summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;font-weight:500;cursor:pointer;list-style:none;line-height:1.45;color:#4439a6}
+#programSession summary::-webkit-details-marker{display:none}
+#programSession summary:after{content:'';flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 3px}
+#programSession[open] summary:after{transform:rotate(225deg)}
+#programChoices{max-height:min(38vh,350px);overflow-y:auto;border-top:1px solid var(--line);padding:3px}
+#programChoices button{display:block;padding:8px 7px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+#programChoices small,.program small{font-size:12px;font-weight:400;color:#646f86}
+#programChoices small{display:block;margin-top:2px}
+#programChoices button[aria-pressed=true]{background:#eeebff;color:#4936b5}
+#programNote{font-size:12px;color:#646f86;line-height:1.45;margin:0;padding:8px;border-top:1px solid var(--line)}
 .program button{display:inline-flex;align-items:center;gap:3px;font-size:14px;padding:5px 9px;color:#5141b8;background:#f2f0ff;border-radius:7px}
 .program button:hover{background:#e7e3ff}
 .program svg{width:15px;height:15px}
@@ -171,7 +181,8 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 </section>
 <section id="venueBlock" hidden><div class="caption">会议赛道</div><label class="sel"><select id="venueTrack" aria-label="会议赛道"></select></label></section>
 <section id="cycleBlock"><div class="caption">录用批次</div><label class="sel"><select id="cycle" aria-label="录用批次"></select></label>
-<label class="sel" hidden><select id="programSession" aria-label="手册场次"></select></label></section>
+<details id="programSession" hidden><summary>选择场次主题</summary>
+<div id="programChoices"></div><p id="programNote"></p></details></section>
 <details id="tagsbox"><summary>我的标签<span id="tagCount"></span></summary>
 <div id="taglist"></div><button id="tagEdit">＋ 给当前论文打标签</button></details>
 <div class="progress"><div class="flex">阅读进度<span class="push" id="progress"></span></div><div class="bar"><div id="fill"></div></div><button id="about" style="padding:5px 0;font-size:13px;color:#636d83"><i data-i="info"></i>数据来源与说明</button></div>
@@ -240,7 +251,7 @@ function badge(p){
  }
  if(!p.k)return '';return '<span class="pill '+esc(p.k)+'">'+esc(track[p.k])+'</span>'}
 function hasFilters(){
- return Boolean(activeSet.team||topic||$('q').value.trim()||kind||tag||$('programSession').value||$('slot').value||$('session').value||(activeSet.programGroups&&$('cycle').value)||view!=='lib')
+ return Boolean(activeSet.team||topic||$('q').value.trim()||kind||tag||$('slot').value||$('session').value||(activeSet.programGroups&&$('cycle').value)||view!=='lib')
 }
 function teamLabel(p){
  return (p.authorCount?p.authorCount+' 位作者':'作者未知')+' · '+(p.orgCount?'约 '+p.orgCount+' 家机构':'机构未知')
@@ -248,9 +259,12 @@ function teamLabel(p){
 function match(p,range=activeSet.team){
  if(!teamMatches(p,range)||!checkScore(p,range?.rating||''))return false;
  if(range?.venueTrack&&p.k!==range.venueTrack)return false;
- const cycle=activeSet.programGroups?$('cycle').value:range?.cycle;
- if(cycle&&p.c!==cycle)return false;
- if($('programSession').value&&p.slot?.id!==$('programSession').value)return false;
+ if(activeSet.programGroups){
+  const type=$('cycle').value;
+  if(type&&programType(p.c)!==type)return false;
+  if(activeSet.sessionId&&p.slot?.id!==activeSet.sessionId)return false;
+  if(activeSet.posterTheme&&p.c!==activeSet.posterTheme)return false
+ }else if(range?.cycle&&p.c!==range.cycle)return false;
  if(activeSet.sessions&&!agendaMatch(p))return false;
  const m=state(p);if(topic&&!p.top[topic[0]].includes(topic[1]))return false;if((kind&&!inGroup(p,kind))||(tag&&!tags(p).includes(tag)))return false;
  if(view==='star'&&!m.star||view==='unread'&&m.read||view==='read'&&!m.read||view==='note'&&!hasNote(p))return false;
@@ -287,7 +301,7 @@ function refresh(wanted=null,keep=false){
  const group=$('session').value||$('slot').value;
  const field=group[0]==='o'?'talk':group[0]==='p'?'poster':'';
  if(activeSet.programGroups){
-  const id=$('programSession').value;
+  const id=activeSet.sessionId;
   $('order').options[0].textContent=id?(id.startsWith('P')?'展板顺序':'手册顺序'):'推荐顺序';
   if(id&&ord==='default')results.sort((a,b)=>a.slot.order-b.slot.order)
  }
@@ -298,7 +312,7 @@ function refresh(wanted=null,keep=false){
  side();drawList(!keep);detail();filterChanged=false;if(!current)document.body.classList.remove('reading');
 }
 function listNumber(p){
- if($('programSession').value)return '<span class="num slot-number">'+esc(p.program)+'</span>';
+ if(activeSet.sessionId)return '<span class="num slot-number">'+esc(p.program)+'</span>';
  const group=$('session').value||$('slot').value;
  if(group[0]==='o')return '<span class="num slot-number">'+p.talk[1].slice(0,5)+'</span>';
  if(group[0]==='p')return '<span class="num slot-number">展板 '+p.poster[1]+'</span>';
@@ -412,8 +426,16 @@ $('session').onchange=()=>{
  if(id){$('slot').value=slotKey(id,activeSet.sessions[id]);setSessions();$('session').value=id}
  refresh();closeRail()
 };
-$('cycle').onchange=()=>{if(activeSet.programGroups){setProgramSessions();refresh();closeRail()}};
-$('programSession').onchange=()=>{refresh();closeRail()};
+$('cycle').onchange=()=>{
+ if(!activeSet.programGroups)return;
+ setProgramSessions();refresh();
+ const menu=$('programSession');
+ if(!menu.hidden){
+  menu.open=true;
+  $('programChoices').scrollTop=0;
+  menu.scrollIntoView({block:'nearest'})
+ }else closeRail()
+};
 $('scope').onchange=$('q').oninput=()=>{document.body.classList.remove('reading');refresh()};
 $('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&($('q').hasAttribute('aria-busy')||$('count').textContent==='检索失败')){refresh();return}if(e.key==='Enter'&&!e.isComposing&&results.length){pick(0,true);$('q').blur()}};
 $('clear').onclick=()=>{$('q').value='';$('q').oninput();$('q').focus()};
