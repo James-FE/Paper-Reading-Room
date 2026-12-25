@@ -29,6 +29,7 @@
 | 交给下一位 GPT | [项目交接、验收基线和批处理流程](HANDOFF.md) |
 | 更新现有站点或部署新站 | [Cloudflare 分场景操作](docs/CLOUDFLARE.md) |
 | 查阅数据与恢复方案 | [D1 表结构](docs/DATABASE.md) · [备份选择](HANDOFF.md#备份与恢复) · [离线比对 JSON](scripts/verify-migration.mjs) |
+| 电脑关机后备份 | [每周 SQL 备份与恢复](onedrive-worker/OPERATIONS.md) · [独立 Worker 源码](onedrive-worker/) |
 | 本机试用 | 下方命令启动模拟账号和内存数据库 |
 
 ## 本机试用
@@ -58,4 +59,4 @@ npm.cmd run dev
 
 ## 维护边界
 
-推送和 PR 会触发 Windows、Linux、Chromium 检查，不会自动部署。每次更新生产前先保留可恢复的私有 SQL 备份。浏览器的 OneDrive 功能写入用户授权的本地同步目录，网页关闭后不能持续写入。不要把生产备份、个人记录、目录授权、真实部署配置或密钥放入公开仓库。
+推送和 PR 会触发 Windows、Linux、Chromium 检查，不会自动部署。每次更新生产前先保留可恢复的私有 SQL 备份。浏览器的 OneDrive 功能写入用户授权的本地同步目录，网页关闭后不能持续写入。独立部署的云端 Worker 每周日北京时间 03:00 将三张应用表及索引以明文 SQL 保存到个人 OneDrive 应用文件夹，无需打开浏览器。不要把生产备份、个人记录、目录授权、真实部署配置或密钥放入公开仓库。

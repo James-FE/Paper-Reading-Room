@@ -1,0 +1,9 @@
+secrets/
+dist/
+.wrangler/
+node_modules/
+wrangler.json
+*.pem
+*.sql
+*.rrbackup
+*.log
