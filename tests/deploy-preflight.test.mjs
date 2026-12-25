@@ -163,3 +163,37 @@ test('P03 reject incomplete or changing reads, dry run drift and late site chang
     assert.equal(s.calls.filter(Array.isArray).length,1)
   }
 })
+
+test('P03 trial evidence must match the pinned build even if a transient local bundle agrees', async () => {
+  const s = simulation()
+  const altered = {...s.bundle,workerHash:'d'.repeat(64)}
+  let reads = 0
+  s.io.bundle = () => ++reads === 2 ? altered : s.bundle
+  const invoke = s.io.wrangler
+  s.io.wrangler = async command => ({...await invoke(command),bundle:altered})
+  assert.equal((await s.run('publish')).status,'BLOCKED')
+  assert.equal(s.calls.filter(Array.isArray).length,1)
+})
+
+test('P03 new revision during stability check or dry run stops before update', async () => {
+  for (const read of [2,3]) {
+    const s = simulation(), mark = s.io.mark, page = s.io.page
+    const row = {owner:'sample',doi:'a',rev:1,saved:10,
+      body:JSON.stringify({note:'private-marker',score:5,time:1,tag:'',why:'',star:false,read:true})}
+    let marks = 0
+    s.io.mark = id => {
+      if (++marks === read*2-1) {
+        s.head.counts.desk_history = 1
+        s.head.bookmark = 'new-bookmark'
+      }
+      return mark(id)
+    }
+    s.io.page = async (id,table,offset) => {
+      const response = await page(id,table,offset)
+      if (table === 'desk_history' && s.head.counts.desk_history) response.rows = [row]
+      return response
+    }
+    assert.deepEqual(await s.run('publish'),{status:'BLOCKED',reason:'DATA_UNSTABLE'})
+    assert.equal(s.calls.filter(Array.isArray).length,read-2)
+  }
+})
