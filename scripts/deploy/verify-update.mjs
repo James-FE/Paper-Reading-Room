@@ -56,20 +56,14 @@ function matchesRelease(release,active,plan,previous) {
 
 // No retry path. Only fixed conclusions, timestamps and validated version IDs
 // leave this scope. A command error may still have changed live traffic.
-export async function updateOnce({plan,registration,baseline,db,deploy,checkSite},io) {
+export async function verifyUpdate({plan,registration,baseline,db,started,response,checkSite},io) {
   const rollbackVersion = registration.version
-  const report = {rollbackVersion,started:Date.now(),currentVersion:null,access:'NOT_RUN',data:'NOT_RUN'}
+  const report = {rollbackVersion,started,currentVersion:null,access:'NOT_RUN',data:'NOT_RUN'}
   const finish = (status,reason) => ({...report,status,reason,ended:Date.now(),
     advice:status === 'VERIFIED' ? '核对结果并保留原版本记录。' : pause})
-  let response
   try {
-    response = await io.wrangler(deploy)
-  } catch {
-    // Resolve the outcome through the independent site read below.
-  }
-  try {
-    const live = await io.site()
     report.request = {status:response?.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
+    const live = await io.site()
     const active = activeVersion(live)
     report.currentVersion = active
     if (!active) return finish('REVIEW','TRAFFIC_UNKNOWN')
@@ -92,6 +86,7 @@ export async function updateOnce({plan,registration,baseline,db,deploy,checkSite
     if (!['MATCH','TIMESTAMP_ONLY'].includes(report.data)) return finish('REVIEW',report.data)
     return finish('VERIFIED','TARGET_ACTIVE')
   } catch {
+    report.currentVersion = null
     return finish('REVIEW','STATE_UNKNOWN')
   }
 }

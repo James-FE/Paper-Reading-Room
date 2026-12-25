@@ -3,7 +3,7 @@ import { validAssets } from './classify.mjs'
 import { versionId } from './plan.mjs'
 import { readRecords,stableRecords } from './read-records.mjs'
 import { wranglerVersion as wrangler } from './toolchain.mjs'
-import { updateOnce } from './verify-update.mjs'
+import { verifyUpdate } from './verify-update.mjs'
 
 const blocked = reason => ({ status:'BLOCKED',reason })
 const hex = (s,n) => typeof s === 'string' && s.length === n && /^[a-f0-9]+$/.test(s)
@@ -103,7 +103,14 @@ export async function preflight(planned,registered,mode,io) {
     const {rollbackVersion} = initial
     if (!publish) return {status:'CHECKED',rollbackVersion}
     const checkSite = (live,active) => inspectVersion({plan,registration,live,bundle:ready.bundle},active)
-    return updateOnce({plan,registration,baseline,db,deploy,checkSite},io)
+    const started = Date.now()
+    let response
+    try {
+      response = await io.wrangler(deploy)
+    } catch {
+      // Even a rejected request may have changed traffic. Never resend.
+    }
+    return verifyUpdate({plan,registration,baseline,db,started,response,checkSite},io)
   } catch {
     return blocked('PREFLIGHT_INCOMPLETE')
   }
