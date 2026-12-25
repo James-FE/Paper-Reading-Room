@@ -45,7 +45,7 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
   const result = plan(base, style, cwd)
   assert.equal(result.level, 'L1', result.reason)
   assert.equal(result.status, 'CHECK')
-  await t.test('G02–G03 dispatch locks the actual Git tree and routes only L1 through simulated preflight', async () => {
+  await t.test('G02–G03 dispatch locks the actual Git tree and routes only L1 through simulated preflight', async dispatchTest => {
     const env = { GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:'James-FE/Paper-Reading-Room',
       GITHUB_REF:'refs/heads/main',GITHUB_ACTOR:'James-FE',GITHUB_TRIGGERING_ACTOR:'James-FE',
       GITHUB_SHA:style,GITHUB_RUN_ATTEMPT:'1',DEPLOY_MODE:'check',
@@ -77,6 +77,22 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
     assert.equal(published.status,'VERIFIED')
     assert.equal(published.data,'MATCH')
     assert.equal(published.access,'PROTECTED')
+    await dispatchTest.test('G02 a failed required job in an unfinished run cannot be replaced by a successful fallback', async () => {
+      const jobs = ['Node 24 / ubuntu-latest','Node 24 / windows-latest','Chromium / browser E2E']
+        .map(name=>({name,head_sha:style,run_id:456,status:'completed',conclusion:'success'}))
+      jobs[0].conclusion = 'failure'
+      const source = {id:456,run_attempt:1,path:'.github/workflows/ci.yml',event:'push',head_branch:'main',
+        head_sha:style,head_repository:{full_name:env.GITHUB_REPOSITORY},repository:{full_name:env.GITHUB_REPOSITORY},
+        status:'in_progress',conclusion:null}
+      const lookup = path => path.includes('/jobs') ? {jobs,total_count:3} : {workflow_runs:[source]}
+      let decision = await run('ci',{},lookup)
+      if (decision.status === 'RUN_CI') {
+        const fallback = jobs.map(job=>({...job,name:'Fallback / '+job.name,run_id:123,conclusion:'success'}))
+        decision = await run('ci',{GITHUB_RUN_ID:'123',CI_FALLBACK:'success'},()=>({jobs:fallback,total_count:3}))
+      }
+      const outcome = decision.status === 'PASS' ? await run('run',gate) : decision
+      assert.equal(outcome.status,'BLOCKED')
+    })
   })
   writeFileSync(join(cwd,'cloudflare/entry.mjs'), '')
   const emptyEntry = commit()

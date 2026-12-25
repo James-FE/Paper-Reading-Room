@@ -51,6 +51,24 @@ test('G02 bind cached CI to this repository, workflow, event, branch, SHA, attem
   assert.equal(await quality(env,()=>{throw Error('private-marker')}),'BLOCKED')
 })
 
+test('G02 queued or running CI stops dispatch even when a required job already failed', async () => {
+  for (const status of ['queued','in_progress','waiting','pending','requested']) {
+    for (const conclusion of ['failure','skipped','cancelled',null]) {
+      const f = ci()
+      Object.assign(f.run,{status,conclusion:null})
+      Object.assign(f.jobs[0],{status:conclusion ? 'completed' : 'queued',conclusion})
+      let queries = 0
+      const result = await dispatch('ci',env,path=>{queries++;return f.get(path)})
+      assert.equal(result.status,'BLOCKED',status+' / '+conclusion)
+      assert.equal(queries,1)
+      const action = actionResult(target,result)
+      assert.equal(action.code,1)
+      assert.equal(action.output,'status=BLOCKED\n')
+      assert.match(action.report,/等待原 CI 完成/)
+    }
+  }
+})
+
 test('G02 missing results use ci.yml, fallback requires this run and all three successful jobs', async () => {
   assert.equal(await quality(env,()=>({workflow_runs:[]})),'RUN_CI')
   const f = ci()
