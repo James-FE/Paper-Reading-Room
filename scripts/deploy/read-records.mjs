@@ -13,8 +13,10 @@ async function collect(io,db) {
     const total = counts[table], rows = []
     if (!Number.isSafeInteger(total) || total < 0) throw Error()
     do {
-      const page = await io.page(db,table,rows.length)
-      if (page.bookmark !== bookmark || page.offset !== rows.length || !Array.isArray(page.rows)
+      const page = await io.page(db,table,rows.length,total)
+      const stable = page.window === undefined ? page.bookmark === bookmark
+        : page.window.before === bookmark && page.window.after === bookmark
+      if (!stable || page.offset !== rows.length || !Array.isArray(page.rows)
         || (!page.rows.length && total) || rows.length + page.rows.length > total) throw Error()
       for (const row of page.rows) rows.push(structuredClone(row))
       if (page.done !== (rows.length === total)) throw Error()
