@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { inspect, preflight } from '../scripts/deploy/preflight.mjs'
+import { wranglerVersion } from '../scripts/deploy/toolchain.mjs'
 
 const stable = '1'.repeat(40), target = '2'.repeat(40)
 const version = '11111111-1111-4111-8111-111111111111'
@@ -74,9 +75,10 @@ function simulation() {
   const permissions = {readD1:true,bookmark:true,inspect:true,updateWorker:true}
   const io = {
     async quality(sha) { calls.push('quality'); return {sha,passed:true} },
-    async permissions() { return permissions },
+    async permissions() { calls.push('permissions'); return permissions },
+    async tool() { calls.push('tool'); return {version:wranglerVersion,compatible:true} },
     async site() { calls.push('site'); return f.live },
-    async bundle() { return f.bundle },
+    async bundle() { calls.push('bundle'); return f.bundle },
     async mark(id) { assert.equal(id,db); calls.push('mark'); return head },
     async page(id,table,offset) {
       assert.equal(id,db)
@@ -84,7 +86,7 @@ function simulation() {
     },
     async wrangler(command) {
       calls.push(command)
-      return {ok:true,version:'4.50.0',bundle:structuredClone(f.bundle)}
+      return {ok:true,version:wranglerVersion,bundle:structuredClone(f.bundle)}
     }
   }
   const run = (mode='check') => preflight(f.plan,f.registration,mode,io)
@@ -120,7 +122,7 @@ test('P03 fixed Wrangler dry run and at most one main Worker update with preserv
     if (mode === 'check') s.permissions.updateWorker = false
     const result = await s.run(mode)
     assert.deepEqual(result,{status:mode === 'check' ? 'CHECKED' : 'UPDATE_REQUESTED',rollbackVersion:version})
-    const deploy = ['wrangler@4.50.0','deploy','--config','wrangler.json','--keep-vars','--message',target]
+    const deploy = ['wrangler@'+wranglerVersion,'deploy','--config','wrangler.json','--keep-vars','--message',target]
     assert.deepEqual(s.calls.filter(Array.isArray),[[...deploy,'--dry-run'],...(mode === 'publish' ? [deploy] : [])])
     assert.ok(s.calls.filter(x => x === 'mark').length >= 6)
     assert.equal(s.calls[0],'quality')
@@ -147,7 +149,7 @@ test('P03 reject incomplete or changing reads, dry run drift and late site chang
     s => { s.pos.body = '{"doi":"moved","stamp":5}' },
     s => { s.head.counts.desk_position = 0 },
     s => { s.bundle.workerHash = 'd'.repeat(64) },
-    (s,r) => { r.version = '4.0.0' }, (s,r) => { r.ok = false },
+    (s,r) => { r.version = 'latest' }, (s,r) => { r.ok = false },
     (s,r) => { r.bundle.kind = 'workspace-preview' },
     s => { throw Error('private-bookmark') }
   ]) {
@@ -196,4 +198,23 @@ test('P03 new revision during stability check or dry run stops before update', a
     assert.deepEqual(await s.run('publish'),{status:'BLOCKED',reason:'DATA_UNSTABLE'})
     assert.equal(s.calls.filter(Array.isArray).length,read-2)
   }
+})
+
+test('M1.4 require an exact compatible tool before trial and recheck before publishing', async () => {
+  assert.match(wranglerVersion,/^\d+\.\d+\.\d+$/)
+  for (const attempt of [1,2]) for (const patch of [{version:'latest'},{version:wranglerVersion+'.1'},{compatible:false},{}]) {
+    const s = simulation()
+    let n = 0
+    s.io.tool = () => ++n === attempt ? patch : {version:wranglerVersion,compatible:true}
+    assert.equal((await s.run('publish')).status,'BLOCKED')
+    assert.equal(s.calls.filter(Array.isArray).length,attempt-1)
+  }
+})
+
+test('M1.4 only a final live check separates the last read from the update', async () => {
+  const s = simulation()
+  await s.run('publish')
+  const update = s.calls.findIndex(c => Array.isArray(c) && !c.includes('--dry-run'))
+  assert.ok(update > 1)
+  assert.deepEqual(s.calls.slice(update-2,update),['mark','site'])
 })
