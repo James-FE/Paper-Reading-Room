@@ -10,5 +10,12 @@
       "database_name": "kdd2026-desk",
       "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
     }
-  ]
+  ],
+  "assets": {
+    "directory": "./dist/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
 }

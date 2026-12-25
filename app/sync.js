@@ -51,7 +51,7 @@ if(!loadLocal('positionsMigrated')){
  if(store('positions4',positions)&&store('outbox4',outbox))store('positionsMigrated',true)
 }
 let remembered=positions[activeSet.collectionId],posQueue=Object.values(outbox)[0]||null;
-const libraryRows=()=>[...byId.values()];
+const libraryRows=()=>Object.keys(M).map(d=>byId.get(d)).filter(Boolean);
 const missingCount=()=>libraryRows().filter(p=>p.unresolved&&state(p).time).length;
 const conflicts=()=>libraryRows().filter(p=>state(p)._conf?.length);
 const queued=()=>libraryRows().filter(p=>!p.unresolved&&pending(state(p))&&!state(p)._conf?.length);
@@ -112,8 +112,8 @@ function restorePosition(pos){
   if(activeSet.programGroups)setProgramSessions(pos.programSession);
   $('q').value=typeof pos.q==='string'?pos.q:'';
   if($('order').value==='rnd')randomOrder(pos.seed);
-  refresh(target);
-  if(current!==target){clearAll();refresh(target)}
+  const pendingSearch=refresh(target);
+  if(!pendingSearch&&current!==target){clearAll();refresh(target)}
   if(mql.matches)document.body.classList.add('reading');
   $('items').querySelector('.active')?.scrollIntoView({block:'nearest'});
   remembered=pos;store('activeSet',activeSet.collectionId);store('last',target.d);
@@ -150,6 +150,7 @@ async function pull(){
   while(more){
    const data=await requestDesk({act:'pull',after});
    if(!Array.isArray(data.rows))throw Error('登录已失效');
+   if(typeof resolveIds==='function')await resolveIds([...data.rows.map(r=>r.doi),...(data.positions||[]).map(p=>p.doi),data.pos?.doi]);
    let cursor=after;
    for(const row of data.rows){
     if(!Number.isSafeInteger(row.rev)||row.rev<=cursor||typeof row.doi!=='string')throw Error('云端暂不可用');
@@ -211,7 +212,8 @@ async function syncDesk(){
     const local=Object.values(outbox).sort((a,b)=>b.stamp-a.stamp)[0];
     const pick=local&&(!posCloud||local.stamp>posCloud.stamp)?local:posCloud;
     if(pick&&collections.has(pick.collectionId)){
-     await ensureCollection(collections.get(pick.collectionId));
+     if(typeof prepareResume==='function')await prepareResume(collections.get(pick.collectionId),pick);
+     else await ensureCollection(collections.get(pick.collectionId));
      if(!interaction)restorePosition(pick)
     }
     else if(last&&visibleIds.has(last)){
@@ -273,12 +275,12 @@ function syncPanel(){
  modal('云端同步','<section class="cloudinfo"><strong>'+status+'</strong><p>最近同步　'+timeFmt(lastOK)+'</p><p>'+libraryRows().filter(p=>state(p)._rev).length+' 篇有云端记录　·　'+n+' 篇待上传　·　'+c.length+' 篇待核对</p></section>'+
  (problem==='登录已失效'?'<p>请先导出 JSON 备份，再刷新网页并登录。</p>':'')+
  (c.length?'<h3>需要你选择的版本</h3>'+c.map((p,i)=>'<button class="conflict" data-review="'+i+'">'+esc(p.z)+'</button>').join(''):'')+
- (resume?'<h3>云端阅读位置</h3><button class="resume" id="jumpTo">#'+(resume.i+1)+'　'+esc(resume.z)+'</button>':'')+
+ (resume?'<h3>云端阅读位置</h3><button class="resume" id="jumpTo">'+esc(resume.z)+'</button>':'')+
  '<p>使用同一登录身份访问同一网址即可接着读。网络中断时，修改先留在浏览器里，下次联网打开会自动重试。换电脑前，请确认显示“已同步”。</p>'+
  '<div class="grid"><button class="btn solid" id="manualSync">立即同步</button><button class="btn" id="historyBtn" '+(!p?'disabled':'')+'>本篇历史版本</button></div><p>可在「导出与备份」中开启 OneDrive 每日自动备份。</p>');
  if(resume)$('jumpTo').onclick=async()=>{
   const target=posCloud;
-  try{await ensureCollection(collections.get(target.collectionId))}
+  try{await prepareResume(collections.get(target.collectionId),target)}
   catch{say('请联网后重新加载论文集');return}
   $('dialog').close();restorePosition(target);position(current)
  };
@@ -291,9 +293,10 @@ window.addEventListener('online',()=>plan(50));
 window.addEventListener('offline',()=>{problem='离线';paint()});
 window.addEventListener('focus',()=>plan(300));
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!active&&!firstPull&&(queued().length||posQueue))push().catch(()=>{})}else plan(100)});
-window.addEventListener('storage',e=>{
+window.addEventListener('storage',async e=>{
  if(!e.key?.startsWith(prefix))return;
  const d=e.key.slice(prefix.length);
+ if(!byId.has(d)&&/^(10\.\d{4,9}\/|[a-z][a-z0-9-]*:)/.test(d))try{await resolveIds([d])}catch{return}
  if(!byId.has(d))return;
  const m=loadLocal(d);
  if(!m)return;

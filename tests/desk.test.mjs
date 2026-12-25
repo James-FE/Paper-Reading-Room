@@ -1,3 +1,4 @@
+import {ASSETS} from '../scripts/local-assets.mjs'
 import {loadCatalog,legacy} from '../scripts/catalog/load.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import worker from '../dist/server/index.js'
 const source=fs.readFileSync('./app/sync.js','utf8');
 const {reconcile,editedRecord,commitAck,plain,pending}=new Function(source.split('// End pure record functions')[0]+';return {reconcile,editedRecord,commitAck,plain,pending}')()
 const records=loadCatalog().collections.find(c=>c.collectionId===legacy).papers
-const doi=records[0].d,env={DB:localDB()}
+const doi=records[0].d,env={ASSETS,DB:localDB()}
 async function call(o,user='A',status=200,origin='same-origin'){
  let r=await worker.fetch(new Request('https://test.invalid/api/desk',{method:'POST',headers:{'x-desk':'3','content-type':'application/json','sec-fetch-site':origin,'oai-authenticated-user-id':user},body:JSON.stringify(o)}),env)
  assert.equal(r.status,status)

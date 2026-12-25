@@ -1,3 +1,4 @@
+import {ASSETS} from '../scripts/local-assets.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { publicProblem } from '../scripts/check-public.mjs'
@@ -8,13 +9,22 @@ test('compiled reader includes 1407 distinct bilingual papers with both reading 
   assert.equal(response.status,200)
   const html = await response.text()
   assert.ok(!html.includes('/* CLOUD_CODE */') && !html.includes('/* CLOUD_STYLE */'))
-  const {manifest,legacy}=JSON.parse(html.split('id="manifest" type="application/json">')[1].split('</script>')[0])
-  const path=manifest.find(c=>c.collectionId===legacy).path
-  const url='https://example.invalid'+path
-  assert.equal((await desk.fetch(new Request(url),{})).status,401)
-  const responseData=await desk.fetch(new Request(url,{headers:{'oai-authenticated-user-id':'local'}}),{})
-  assert.equal(responseData.status,200)
-  const data=await responseData.json()
+  const path=html.match(/<meta name="catalog" content="([^"]+)"/)[1]
+  const url='https://example.invalid'
+  assert.equal((await desk.fetch(new Request(url+path),{ASSETS})).status,401)
+  const get=async path=>{
+    const r=await desk.fetch(new Request(url+path,{headers:{'oai-authenticated-user-id':'local'}}),{ASSETS})
+    assert.equal(r.status,200)
+    return r.json()
+  }
+  const {manifest,legacy}=await get(path)
+  const info=await get(manifest.find(c=>c.collectionId===legacy).path)
+  const index=(await Promise.all(info.pages.map(get))).flat()
+  const details=(await Promise.all(info.details.map(get))).flat()
+  const data=index.map((p,i)=>{
+    assert.equal(details[i].id,p.d)
+    return {...p,...details[i]}
+  })
   assert.equal(data.length,1407)
   assert.equal(new Set(data.map(p=>p.d)).size,data.length)
   for (const [i,p] of data.entries()) {
@@ -42,4 +52,37 @@ test('local sync accepts only the intended HTTPS or SSH repository', () => {
   for (const url of ['https://other.example/James-FE/Paper-Reading-Room','https://github.com/James-FE/Paper-Reading-Room-extra','https://github.com/someone/Paper-Reading-Room','https://github.com/James-FE/Paper-Reading-Room\nother']) {
     assert.equal(allowedRemote(url),false)
   }
+})
+
+test('every static shard reproduces the source fields, order, search text and memberships',async()=>{
+ const {loadCatalog,digest}=await import('../scripts/catalog/load.mjs')
+ const {collections}=loadCatalog()
+ const source=(await import('node:fs')).readFileSync('dist/server/index.js','utf8')
+ const html=await (await desk.fetch(new Request('https://example.invalid/'),{})).text()
+ const read=async path=>{
+  const body=await (await ASSETS.fetch(new Request('https://example.invalid'+path))).text()
+  assert.ok(path.endsWith('/'+digest(body)+'.json'))
+  return JSON.parse(body)
+ }
+ const {manifest,lookup}=await read(html.match(/name="catalog" content="([^"]+)"/)[1])
+ const registry=new Map((await Promise.all(lookup.map(read))).flat().map(([id,t,doi,sets])=>[id,{t,doi,sets}]))
+ assert.equal(manifest.length,collections.length)
+ for(const [i,c] of collections.entries()){
+  const m=await read(manifest[i].path)
+  const rows=async keys=>(await Promise.all(keys.map(read))).flat()
+  const index=await rows(m.pages),body=await rows(m.details),text=await rows(m.search)
+  assert.equal(index.length,c.count)
+  assert.equal(body.length,c.count)
+  assert.equal(text.length,c.count)
+  assert.ok(!source.includes(c.papers[0].t))
+  c.papers.forEach((p,j)=>{
+   const {sets,...meta}=index[j],{id,...extra}=body[j]
+   assert.equal(id,c.ids[j])
+   assert.deepEqual({...meta,...extra},{...p,...c.guideData?.entries[id]})
+   assert.deepEqual(text[j],[id,p.b||'',p.zh||'',p.q||'',p.g||''])
+   assert.ok(sets.includes(c.collectionId))
+   assert.deepEqual(registry.get(id).sets,sets)
+   assert.equal(registry.get(id).t,p.t)
+  })
+ }
 })

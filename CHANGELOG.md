@@ -1,5 +1,10 @@
 # 变更记录
 
+## 2026-12-25 · 论文静态资源分片
+
+- 论文数据迁至独立的 Static Assets 目录。列表按届、详情按需加载，支持失败重试。全文检索和导出覆盖未浏览的分片。
+- 保留原有论文键、D1 表、离线编辑队列和 OneDrive 备份机制。更新时请先合并 [ASSETS 配置](docs/CLOUDFLARE.md)。
+
 ## 2026-12-25 · 独立备份服务
 
 - 收录 OneDrive 定时 Worker、模拟测试及[每周 SQL 备份与恢复](onedrive-worker/OPERATIONS.md)。新备份可直接导入空库，旧加密文件仍需原私钥。

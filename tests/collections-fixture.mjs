@@ -21,8 +21,14 @@ export function fixture(){
   return loadCatalog(read)
 }
 export async function server(){
-  const source=compile(fixture())
-  return (await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default
+  const assets=new Map()
+  const source=compile(fixture(),(path,data)=>assets.set(path,data))
+  const worker=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default
+  const ASSETS={fetch(req){
+    const data=assets.get(new URL(req.url).pathname)
+    return new Response(data,{status:data?200:404})
+  }}
+  return {fetch:(req,env)=>worker.fetch(req,{...env,ASSETS})}
 }
 export function api(worker,DB=localDB()){
   return async (body,version='4',owner='sample',expected=200)=>{

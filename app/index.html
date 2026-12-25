@@ -176,11 +176,32 @@ function match(p){
  const m=state(p);if(!checkScore(p)||(topic&&!p.top[topic[0]].includes(topic[1])))return false;if((kind&&!inGroup(p,kind))||($('cycle').value&&p.c!==$('cycle').value)||(tag&&!tags(p).includes(tag)))return false;
  if(view==='star'&&!m.star||view==='unread'&&m.read||view==='read'&&!m.read||view==='note'&&!hasNote(p))return false;
  if(!terms.length)return true;
- let scope=$('scope').value,u=((m.note||'')+' '+(m.why||'')+' '+(m.tag||'')).toLowerCase(),s=scope==='all'?p.w+'\n'+u:scope==='note'?u:scope==='t'?(p.t+' '+p.alt+' '+p.z).toLowerCase():scope==='b'?(p.b+' '+p.zh).toLowerCase():p[scope].toLowerCase();return terms.every(t=>s.includes(t))
+ let scope=$('scope').value,u=((m.note||'')+' '+(m.why||'')+' '+(m.tag||'')).toLowerCase(),s=scope==='all'?p.w+'\n'+(activeSet.text?.[p.i].full||'')+'\n'+u:scope==='note'?u:scope==='t'?(p.t+' '+p.alt+' '+p.z).toLowerCase():scope==='b'?activeSet.text?.[p.i].abstract||'':p[scope].toLowerCase();return terms.every(t=>s.includes(t))
 }
 const mql=matchMedia('(max-width:800px)');
+let searchRun=0;
 function refresh(wanted=null,keep=false){
+ const run=++searchRun,c=activeSet;
+ $('q').removeAttribute('aria-busy');
  let q=$('q').value.trim();terms=Array.from(q.toLowerCase().matchAll(/"([^"]+)"|([^\s"]+)/g),m=>m[1]||m[2]);
+ if(terms.length&&['all','b'].includes($('scope').value)&&!c.text){
+  const restore=restoring;
+  $('q').setAttribute('aria-busy','true');
+  $('count').textContent='正在检索…';
+  $('clear').hidden=false;
+  loadSearch(c).then(()=>{
+   if(run!==searchRun||activeSet!==c)return;
+   const prior=restoring;
+   if(restore)restoring=true;
+   try{refresh(wanted,keep)}finally{restoring=prior}
+  }).catch(()=>{
+   if(run!==searchRun||activeSet!==c)return;
+   $('q').removeAttribute('aria-busy');
+   $('count').textContent='检索失败';
+   say('检索失败，请检查网络并按回车重试')
+  });
+  return true
+ }
  matchRE=terms.length?new RegExp(terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'gi'):null;
  $('clear').hidden=!q;$('slash').hidden=!!q;showFilter();$('reset').hidden=!hasFilters();$('listname').textContent=views[view];
  results=papers.filter(p=>match(p));let ord=$('order').value;
@@ -227,7 +248,7 @@ function detail(){
  let ppl=names(p).split(', '),preview=ppl.length>6?ppl.slice(0,5).join(', ')+' 等 '+ppl.length+' 人':ppl.join(', ');
  $('paper').innerHTML='<div class="flex" style="flex-wrap:wrap">'+badge(p)+'<span class="sub">'+esc(p.c==='symp'||p.c==='workshop'?'会议活动 · 非长文':activeSet.venueTracks?activeSet.venueTracks[p.k]+' · '+activeSet.cycles[p.c]:p.subjects?'AI 候选 · 篇幅待核实':activeSet.cycles?.[p.c])+'</span><span class="push num">#'+String(p.i+1).padStart(4,'0')+'</span></div><h1>'+highlighted(shownTitle(p),'t')+'</h1>'+(lang==='both'&&p.z?'<div class="altTitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="authors"><span id="authors">'+highlighted(preview,'a')+'</span><button id="aff">作者与机构</button></div>'+
  '<div class="actions flex"><a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">'+ico('open')+'论文原文</a><button class="btn" id="copy">'+ico('copy')+'复制标题</button><button id="copydoi" class="btn" >'+(p.doi?'复制 DOI':'复制标识')+'</button><button id="collapseQA">'+(hideQA?'显示解读':'收起解读')+'</button></div>'+
- subjectLinks(p)+brief(p)+'<div class="abstract">'+abstracts(p)+'<div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+(activeSet.collectionId==='cogsci-2026'?' · <a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>':'')+'</div>'+
+ subjectLinks(p)+'<div id="readingText" aria-live="polite">正在加载摘要…</div><div class="abstract"><div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+(activeSet.collectionId==='cogsci-2026'?' · <a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>':'')+'</div>'+
  (p.alt?'<p class="sub" style="font-size:14px;color:var(--mut)">索引题名　'+esc(p.alt)+'</p>':'')+
  (p.dup?'<div class="sub">官网的两条相同记录已合并。</div>':'')+(p.hint?'<div class="sub">'+esc(p.hint)+'</div>':'')+'<div class="chips flex" id="chips"></div></div>';
  if($('subjects'))$('subjects').onclick=e=>{
@@ -235,7 +256,21 @@ function detail(){
   if(k){kind=k;refresh(p);$('back').click();$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})}
  };
  $('aff').onclick=()=>{let ex=$('aff').textContent==='作者与机构';$('authors').innerHTML=ex?p.a.split('; ').map(a=>highlighted(a,'a')).join('<br>'):highlighted(preview,'a');$('aff').textContent=ex?'收起':'作者与机构'};
- $('collapseQA').onclick=()=>{hideQA=!hideQA;store('hideQA',hideQA);$('guide').hidden=hideQA;$('collapseQA').textContent=hideQA?'显示解读':'收起解读'};
+ const pane=$('readingText');
+ const load=async()=>{
+  pane.textContent='正在加载摘要…';
+  try{
+   const full=await detailsFor(activeSet,p);
+   if(pane!==$('readingText')||p!==current)return;
+   pane.innerHTML=brief(full)+'<div class="abstract">'+abstracts(full)+'</div>'
+  }catch{
+   if(pane!==$('readingText'))return;
+   pane.innerHTML='<button class="btn">摘要加载失败，点击重试</button>';
+   pane.querySelector('button').onclick=load
+  }
+ };
+ load();
+ $('collapseQA').onclick=()=>{hideQA=!hideQA;store('hideQA',hideQA);if($('guide'))$('guide').hidden=hideQA;$('collapseQA').textContent=hideQA?'显示解读':'收起解读'};
  $('copy').onclick=()=>copy(lang==='both'&&p.z?p.z+'\n'+p.t:shownTitle(p));$('copydoi').onclick=()=>copy(p.doi||p.d);
  $('why').value=state(p).why||'';$('memo').value=state(p).note||'';$('oldtitle').textContent=state(p).note?'查看已有笔记与标签':'补充笔记与标签（可选）';$('advance').disabled=$('next').disabled;rateUI();$('tags').value=state(p).tag||'';chips();saved();
 }
@@ -289,7 +324,7 @@ $('session').onchange=()=>{
 $('cycle').onchange=()=>{if(activeSet.programGroups)setProgramSessions();refresh();closeRail()};
 $('programSession').onchange=$('venueTrack').onchange=()=>{refresh();closeRail()};
 $('scope').onchange=$('q').oninput=()=>{document.body.classList.remove('reading');refresh()};
-$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&results.length){pick(0,true);$('q').blur()}};
+$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&($('q').hasAttribute('aria-busy')||$('count').textContent==='检索失败')){refresh();return}if(e.key==='Enter'&&!e.isComposing&&results.length){pick(0,true);$('q').blur()}};
 $('clear').onclick=()=>{$('q').value='';$('q').oninput();$('q').focus()};
 $('reset').onclick=clearAll;
 $('page').onchange=()=>{let n=Math.max(1,Math.min(parseInt($('page').value)||1,Math.ceil(results.length/size)));pick((n-1)*size);$('page').value=n};
@@ -316,19 +351,21 @@ function download(name,content,type,base=activeSet.collectionId){const a=documen
  const retry=$('manualDownload');
  if(retry){retry.replaceChildren('如果下载未开始，请右键另存为 ',a);a.textContent=a.download}
  setTimeout(()=>{URL.revokeObjectURL(a.href);if(retry?.contains(a))retry.textContent='链接已过期，请重新下载。'},120000)}
-function csv(a){let rows=[['编号','题名','摘要','中文题名','中文摘要','研究问题','研究难点','解读依据','对象关键词分组','任务关键词分组','兴趣评分','我为什么觉得它有意思','作者与机构',activeSet.subgroups?'研究方向':'赛道',activeSet.subgroups?'官方日程':'批次','论文标识','DOI','链接','摘要来源','收藏','已读','标签','笔记',...(activeSet.venueTracks?['会议赛道','录用批次']:[])],...a.map(p=>[p.i+1,p.t,p.b,p.z,p.zh,p.q,p.g,p.ev.join(" "),(p.signals||p.top[0]).join("、"),p.top[1].join("、"),state(p).score||"",state(p).why||"",p.a,p.subjects?p.top[0].join('、'):track[p.k]||'',activeSet.sessions?appearances(p).map(a=>a.label+' '+a.info).join(' / ')||'日程待核实':p.subjects?[activeSet.cycles[p.c],p.program].join(' '):p.c,p.d,p.doi||'',p.url,p.sourceName,state(p).star?'是':'否',state(p).read?'是':'否',state(p).tag||'',state(p).note||'',...(activeSet.venueTracks?[activeSet.venueTracks[p.k],activeSet.cycles[p.c]]:[])])];
- download(a===papers?'全部论文.csv':'筛选结果.csv','\ufeff'+rows.map(row=>row.map(x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv;charset=utf-8')}
+function csv(a,whole){let rows=[['编号','题名','摘要','中文题名','中文摘要','研究问题','研究难点','解读依据','对象关键词分组','任务关键词分组','兴趣评分','我为什么觉得它有意思','作者与机构',activeSet.subgroups?'研究方向':'赛道',activeSet.subgroups?'官方日程':'批次','论文标识','DOI','链接','摘要来源','收藏','已读','标签','笔记',...(activeSet.venueTracks?['会议赛道','录用批次']:[])],...a.map(p=>[p.i+1,p.t,p.b,p.z,p.zh,p.q,p.g,p.ev.join(" "),(p.signals||p.top[0]).join("、"),p.top[1].join("、"),state(p).score||"",state(p).why||"",p.a,p.subjects?p.top[0].join('、'):track[p.k]||'',activeSet.sessions?appearances(p).map(a=>a.label+' '+a.info).join(' / ')||'日程待核实':p.subjects?[activeSet.cycles[p.c],p.program].join(' '):p.c,p.d,p.doi||'',p.url,p.sourceName,state(p).star?'是':'否',state(p).read?'是':'否',state(p).tag||'',state(p).note||'',...(activeSet.venueTracks?[activeSet.venueTracks[p.k],activeSet.cycles[p.c]]:[])])];
+ download(whole?'全部论文.csv':'筛选结果.csv','\ufeff'+rows.map(row=>row.map(x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv;charset=utf-8')}
 function md(a){download('选题笔记.md','# '+titleOf(activeSet)+' · 选题笔记\n\n'+a.map(p=>'## '+p.z+'\n\n'+p.t+'\n\n兴趣评分　'+(state(p).score||'未评分')+'\n\n我的理由　'+(state(p).why||'')+'\n\n研究问题　'+p.q+'\n\n研究难点　'+p.g+'\n\n'+names(p)+'\n\n'+(p.subjects?p.top[0].join('、'):track[p.k]||'')+' · [论文原文]('+esc(p.url)+')'+(state(p).star?' · 已收藏':'')+'\n\n'+tags(p).map(t=>'#'+t).join(' ')+'\n\n'+(state(p).note||'')+'\n').join('\n---\n\n'),'text/markdown;charset=utf-8')}
 $('backup').onclick=()=>{
  let a=papers.filter(p=>hasNote(p)||rated(p)),b=results.filter(p=>hasNote(p)||rated(p));
  modal('导出与备份','<div id="autoBackup"></div><h3>手动备份与恢复 · 默认全库</h3><div class="grid"><button class="btn solid" id="dump">下载 JSON 备份</button><button class="btn" id="dumpSet">仅当前届 JSON</button><button class="btn" id="restore">导入 JSON 备份</button></div><p id="manualDownload"></p><h3>当前届评分与笔记 · Markdown</h3><div class="grid"><button class="btn" id="md">全部笔记 ('+a.length+')</button><button class="btn" id="mdsel">当前结果 ('+b.length+')</button></div><h3>论文与笔记 · CSV</h3><div class="grid"><button class="btn" id="csv">本届全部论文 ('+num(papers.length)+')</button><button class="btn" id="csvsel">当前结果 ('+num(results.length)+')</button></div><p>CSV 包含完整英文摘要、DOI 与个人标记。仅 JSON 备份可恢复阅读记录。</p><button class="link" id="src">查看数据来源与说明</button>');
  showBackup();
- $('dump').onclick=()=>dump();$('dumpSet').onclick=()=>dump(activeSet.collectionId);$('restore').onclick=()=>$('file').click();$('md').disabled=!a.length;$('mdsel').disabled=!b.length;$('csvsel').disabled=!results.length;$('md').onclick=()=>md(a);$('mdsel').onclick=()=>md(b);$('csv').onclick=()=>csv(papers);$('csvsel').onclick=()=>csv(results);$('src').onclick=$('about').onclick
+ $('dump').onclick=()=>dump();$('dumpSet').onclick=()=>dump(activeSet.collectionId);$('restore').onclick=()=>$('file').click();$('md').disabled=!a.length;$('mdsel').disabled=!b.length;$('csvsel').disabled=!results.length;$('md').onclick=()=>runExport(a,md);$('mdsel').onclick=()=>runExport(b,md);$('csv').onclick=()=>runExport(papers,csv);$('csvsel').onclick=()=>runExport(results,csv);$('src').onclick=$('about').onclick
 };
 $('file').onchange=async()=>{
  let file=$('file').files[0];$('file').value='';if(!file)return;
  try{
- const records=parseBackup(JSON.parse((await file.text()).replace(/^\uFEFF/,'')),byId);
+ const raw=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+ await resolveIds(raw.entries.map(x=>x.paperId??x.doi));
+ const records=parseBackup(raw,byId);
  const add=[];let missing=0;
  for(const {id,p,x} of records){
   const old=p?state(p):{};

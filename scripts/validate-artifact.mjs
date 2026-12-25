@@ -23,3 +23,16 @@ assert.equal(
 );
 
 console.log("Artifact is valid ESM and exports default.fetch");
+
+const {readdir}=await import('node:fs/promises')
+const {createHash}=await import('node:crypto')
+const dir=resolve(projectRoot,'dist/assets')
+const files=(await readdir(dir,{recursive:true,withFileTypes:true})).filter(f=>f.isFile())
+assert(files.length>0&&files.length<=20000)
+for(const file of files){
+ const bytes=await readFile(resolve(file.parentPath,file.name))
+ assert(bytes.length<=25*1024*1024)
+ assert.equal(file.name,createHash('sha256').update(bytes).digest('hex')+'.json')
+ JSON.parse(bytes)
+}
+console.log('Verified static files:',files.length)

@@ -4,8 +4,22 @@
 
 1. 在 catalog/manifest.json 登记稳定 collectionId、venue、year、scope、source、asOf、version 和 count。tracks 与 cycles 可选。按路径规则列出分片、行数与文件原始字节 SHA-256。只收录来源和公开授权明确的数据。
 2. 分片为按顺序排列的数组。t 是题名，a 是作者，b 是英文摘要，z 与 zh 是中文题名和摘要，q、g、ev 是问题、难点和证据。新来源用 paperId 及 HTTPS url，可另填 doi、sourceName 和 sourceUrl。KDD 字段 d 保留旧 DOI。标题相同不自动合并，共享键需核实，后补 DOI 只作别名。
-3. scripts/catalog/load.mjs 校验路径、散列、数量、字段、键及跨集冲突。构建将轻量题名索引注入首页，受保护的同源 /catalog/ 路径按届提供详情，切换时才加载并建立搜索文本。数据仍打包在 Worker 中，新增大集前复测压缩包、启动与内存。当前没有全库全文搜索。
+3. scripts/catalog/load.mjs 校验路径、散列、数量、字段、键及跨集冲突。构建将 JSON 分片写入独立的 dist/assets/catalog 目录。首页只包含入口路径。当前没有全库全文搜索。
 4. 在干净的开发目录执行 npm run check 和 npm run test:e2e。逐文件暂存后执行 npm run check:public。禁止提交个人导出、数据库、真实部署配置或凭证。部署前看 [Cloudflare 指南](CLOUDFLARE.md)。
+
+## 构建与加载
+
+原始 catalog 仍是唯一数据源。构建时按清单顺序生成内容寻址的 JSON。客户端按文件名核对 SHA-256，加载失败时保留个人标注。发布后旧页面若遇到版本变化，请确认标注已同步，再刷新页面。
+
+| 用途 | 何时加载 |
+| --- | --- |
+| directory、info | 启动时读取会议目录，进入会议时读取该届分片清单和日程 |
+| index | 每片最多 400 篇。进入会议时读取该届所有列表分片，用于筛选、标题和作者查找、排序与统计 |
+| detail | 每片最多 80 篇。按当前论文取中英文摘要、导读和依据，内存最多保留六片。CSV 和 Markdown 导出会补读所选范围 |
+| search | 每片最多 400 篇。首次搜索全部或摘要时读取该届全部搜索分片。切换会议后释放上一届检索文本 |
+| lookup、members、legacy | 按稳定 ID 分桶查跨会标注和校验写入资格，旧客户端保留 KDD 范围。零修改的现代同步无需加载论文正文 |
+
+运行 `node scripts/catalog/scale.mjs` 在内存中生成 25 届、每届 4,000 篇模拟论文，与现有目录一同构建。脚本报告数量、字节和最大文件，不写入真实目录或部署。规模测试针对多届累计数据，单届很大时仍须关注该届列表和全文检索开销。构建会拒绝超过 20,000 个文件或单个 25 MiB 的资源。每次发布前用实际数据复测。
 
 ## CogSci 2026 批量预筛
 

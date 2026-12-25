@@ -22,7 +22,7 @@
 
 ## 当前部署
 
-2026-12-25 已将 [应用版本 3b94978](https://github.com/James-FE/Paper-Reading-Room/commit/3b9497889bf22842714302e08f4ec99964d82097) 部署到原有 Cloudflare Worker，并通过双会议、身份验证、云同步和原记录验收。个人站受 Access 保护。仓库不保存个人站登录信息或生产数据库。合并 GitHub、更新工作空间预览、部署个人站和创建 [Release](https://github.com/James-FE/Paper-Reading-Room/releases) 是独立操作。
+以下记录为静态资源迁移前的部署基线。2026-12-25 已将 [应用版本 3b94978](https://github.com/James-FE/Paper-Reading-Room/commit/3b9497889bf22842714302e08f4ec99964d82097) 部署到原有 Cloudflare Worker，并通过双会议、身份验证、云同步和原记录验收。个人站受 Access 保护。仓库不保存个人站登录信息或生产数据库。合并 GitHub、更新工作空间预览、部署个人站和创建 [Release](https://github.com/James-FE/Paper-Reading-Room/releases) 是独立操作。
 
 | 目的 | 入口 |
 | --- | --- |
@@ -49,7 +49,7 @@ npm.cmd run dev
 
 ## 仓库内容
 
-- [论文集清单](catalog/manifest.json) 列出各届数据、来源和分片校验值。构建时生成页面索引和按届加载的数据。详见[多会议数据约定](docs/CATALOG.md)。
+- [论文集清单](catalog/manifest.json) 列出各届数据、来源和分片校验值。构建时把论文写入独立的 Workers Static Assets。打开会议时加载该届列表，阅读时每片最多 80 篇，首次全文检索才加载该届搜索数据。详见[多会议数据约定](docs/CATALOG.md)。
 - `app/index.html` 和 `app/library.js` 提供界面、交互和论文集切换。中译及问题解读用于初读，引用和判断研究缺口时请核对原文。数据来源见页面的「查看数据来源与说明」。论文及摘要权利归各自权利人所有。
 - `app/sync.*` 和 `app/backup.*` 负责离线队列、冲突处理及按日备份。
 - `worker/index.js` 是原托管环境的请求处理与 D1 接口，依赖受信任的身份上下文。**禁止直接将该入口或编译产物单独公开部署。**

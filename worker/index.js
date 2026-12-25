@@ -1,11 +1,17 @@
-// Compiled together with the existing, self-contained reading room. No account data in the bundle.
+// Catalog access is behind the same identity gate as the reader.
 const page = 'SITE_HTML';
-const chunks = 'PAPER_CHUNKS';
-const membership = 'COLLECTION_IDS';
-const legacy = 'LEGACY_ID';
-const allIds = new Set(Object.values(membership).flat());
-const oldIds = new Set(membership[legacy]);
-const oldJSON = JSON.stringify(membership[legacy]);
+const memberPaths='MEMBER_PATHS',legacyPath='LEGACY_PATH',legacy='LEGACY_ID';
+const indexCache=new Map();
+async function readIndex(request,assets,path){
+ if(indexCache.has(path))return indexCache.get(path);
+ const res=await assets.fetch(new Request(new URL(path,request.url)));
+ if(!res.ok)throw Error('Catalog index unavailable');
+ const rows=await res.json();
+ const index=path===legacyPath?rows:new Map(rows);
+ if(indexCache.size>=16)indexCache.delete(indexCache.keys().next().value);
+ indexCache.set(path,index);
+ return index
+}
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const validInt=x=>Number.isSafeInteger(x)&&x>=0;
 function validRecord(m){
@@ -14,10 +20,10 @@ function validRecord(m){
  (m.score===null||validInt(m.score)&&m.score>=1&&m.score<=10)&&Object.keys(m).length===7;
 }
 const unpack=r=>({doi:r.doi,rev:r.rev,saved:r.saved,m:JSON.parse(r.body)});
-async function api(request,db,user){
+async function api(request,db,user,assets){
  if(!user)return json({error:'sign_in'},401);
  const protocol=request.headers.get('x-desk'),modern=protocol==='4';
- const dois=modern?allIds:oldIds;
+
  // Filter before LIMIT, including backup watermarks. Newer records stay readable
  // in v4 even if metadata has not arrived or was removed from this build.
  const where=(alias='')=>modern?'':(' AND '+alias+'doi IN (SELECT value FROM json_each(?))');
@@ -27,6 +33,24 @@ async function api(request,db,user){
  const raw=await request.text();
  if(raw.length>1700000)return json({error:'size'},413);
  let o;try{o=JSON.parse(raw)}catch{return json({},400)}
+ const old=modern?null:await readIndex(request,assets,legacyPath);
+ const oldJSON=modern?null:JSON.stringify(old);
+ const dois=new Set(old),membership=new Map();
+ if(modern&&(o?.act==='push'||o?.act==='history')){
+  if(o.act==='push'&&(!Array.isArray(o.rows)||o.rows.length>40))return json({},400);
+  const keys=o.act==='history'?[o.doi]:[...o.rows.map(r=>r?.doi),...(o.pos?[o.pos.doi]:[])];
+  if(keys.some(id=>typeof id!=='string'))return json({},400);
+  const groups=new Map();
+  for(const id of keys){
+   const path=memberPaths[bucket(id,memberPaths.length)];
+   if(!groups.has(path))groups.set(path,[]);
+   groups.get(path).push(id)
+  }
+  await Promise.all([...groups].map(async([path,ids])=>{
+   const index=await readIndex(request,assets,path);
+   for(const id of ids)if(index.has(id)){dois.add(id);membership.set(id,index.get(id))}
+  }))
+ }
  if(o?.act==='backupDays'&&validInt(o.after)){
   // Only the three substantive fields trigger a backup. A revision can clear a previous value.
   // Read the high-water mark and the changed days from a single snapshot of this owner.
@@ -83,7 +107,7 @@ async function api(request,db,user){
   if(!dois.has(p.doi)||!validInt(p.stamp)||JSON.stringify(p).length>6000)return json({},400);
   p.stamp=Math.min(p.stamp,now+30000);
   if(modern){
-   if(typeof p.collectionId!=='string'||!Object.hasOwn(membership,p.collectionId)||!membership[p.collectionId].includes(p.doi))return json({},400);
+   if(typeof p.collectionId!=='string'||!membership.get(p.doi)?.includes(p.collectionId))return json({},400);
    batch.push(db.prepare('INSERT INTO desk_collection_position(owner,collection_id,stamp,body) VALUES(?,?,?,?) ON CONFLICT(owner,collection_id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body WHERE excluded.stamp>desk_collection_position.stamp').bind(user,p.collectionId,p.stamp,JSON.stringify(p)));
   }else batch.push(db.prepare('INSERT INTO desk_position(owner,stamp,body) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp, body=excluded.body WHERE excluded.stamp>desk_position.stamp').bind(user,p.stamp,JSON.stringify(p)));
  }
@@ -93,12 +117,14 @@ async function api(request,db,user){
 export default {
  async fetch(request,env){
   const u=new URL(request.url);
-  if(request.method==='GET'&&Object.hasOwn(chunks,u.pathname)){
+  if(request.method==='GET'&&u.pathname.startsWith('/catalog/')){
    if(!request.headers.get('oai-authenticated-user-id'))return json({error:'sign_in'},401);
-   return new Response(chunks[u.pathname],{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+   const file=await env.ASSETS.fetch(new Request(u));
+   if(file.status!==200)return new Response(null,{status:404});
+   return new Response(file.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
   }
   if(u.pathname==='/api/desk'){
-   try{return await api(request,env.DB,request.headers.get('oai-authenticated-user-id'))}
+   try{return await api(request,env.DB,request.headers.get('oai-authenticated-user-id'),env.ASSETS)}
    catch(e){console.error('desk storage unavailable',e.name);return json({error:'storage'},503)}
   }
   if(u.pathname==='/'||u.pathname==='/index.html')return new Response(page,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});

@@ -2,6 +2,24 @@
 
 [回到首页](../README.md) · [项目交接](../HANDOFF.md) · [数据库结构与备份边界](DATABASE.md)
 
+## 静态资源升级
+
+已有站点保留原私有 wrangler.json，在顶层合并以下一项。完整示例见 [模板](../cloudflare/wrangler.example.json)。不要改数据库 ID 或重建 Access，静态资源迁移不执行 SQL。
+
+```json
+{
+  "assets": {
+    "directory": "./dist/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}
+```
+
+构建完成后从仓库根目录部署。只有 dist/assets 可上传为静态资源，不要使用仓库根目录、dist 或原始 catalog。必须先经 Worker 身份校验，再用 ASSETS.fetch 读取分片。这些请求会调用 Worker。部署前后确认 DB、ASSETS、OWNER_EMAIL 三个绑定，且未登录用户无法直接打开目录和正文。回退请使用已记录的上一完整 Worker 版本，保留现有数据库。旧页面切换会议若遇到旧路径失效，请同步后刷新。
+
 ## 先判断是更新还是新建
 
 **已有多会议站点**　2026-12-25 正式站已完成 0001 迁移。常规更新不要重建 Worker、D1 或 Access，不要运行任何已应用的建表脚本。下方第 1–5 节是新建或迁移说明。

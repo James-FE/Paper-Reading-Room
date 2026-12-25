@@ -5,6 +5,7 @@ async function backupPayload(day,rev,call,library){
  let after=0,entries=[],seen=new Set(),saved=0;
  for(;;){
   const {rows,more}=await call({act:'backupSnapshot',rev,after});
+  if(typeof resolveIds==='function')await resolveIds(rows.map(r=>r.doi));
   if(!rows.length&&more)throw Error('incomplete');
   for(const row of rows){
    const paper=library.get(row.doi);

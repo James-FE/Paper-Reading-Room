@@ -1,5 +1,6 @@
 // The v1 cache keys and raw DOI values remain usable by older installations.
-const {manifest,legacy}=JSON.parse($('manifest').textContent);
+const fetched=new Map(),blocks=new Map(),resolvedPaths=new Set();
+const {manifest,legacy,lookup}=await catalogFile(document.querySelector('meta[name=catalog]').content);
 const collections=new Map(), byId=new Map(), M=Object.create(null), prefix='kdd26.desk.v1:',size=40;
 const views={lib:'全部论文',unread:'未读',read:'已读',star:'我的收藏',note:'有笔记'};
 let activeSet,papers,track,visibleIds;
@@ -21,34 +22,130 @@ function adapt(p,c,i){
  row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,row.slot?.id,c.cycles?.[row.c],c.venueTracks?.[p.k],...appearances(row,c).flatMap(a=>[a.label,a.en,a.info])].join('\n').toLowerCase();
  return row
 }
+
+async function catalogFile(path){
+ if(!fetched.has(path)){
+  const job=(async()=>{
+   const r=await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+   if(!r.ok)throw Error('无法取得目录');
+   const data=await r.arrayBuffer();
+   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+   if(!path.endsWith('/'+Array.from(hash,v=>v.toString(16).padStart(2,'0')).join('')+'.json'))throw Error('目录校验失败');
+   return JSON.parse(new TextDecoder().decode(data))
+  })();
+  fetched.set(path,job);
+  job.finally(()=>fetched.delete(path)).catch(()=>{})
+ }
+ return fetched.get(path)
+}
+async function parallel(items,fn){
+ const result=[];let i=0;
+ await Promise.all(Array.from({length:Math.min(4,items.length)},async()=>{
+  while(i<items.length){const j=i++;result[j]=await fn(items[j],j)}
+ }));
+ return result
+}
+function register(d,t,doi,sets){
+ if(!byId.has(d)||byId.get(d).unresolved)byId.set(d,{d,t,z:t,doi:doi??(d.startsWith('10.')?d:null),collections:sets});
+ for(const id of sets)collections.get(id)?.ids.add(d)
+}
+// Resolve only saved or imported IDs from other conferences. No global title download.
+async function resolveIds(ids){
+ const missing=new Set(ids.filter(d=>typeof d==='string'&&!byId.has(d)));
+ const paths=[...new Set([...missing].map(d=>lookup[bucket(d,lookup.length)]))];
+ await parallel(paths,async path=>{
+  if(resolvedPaths.has(path))return;
+  const rows=await catalogFile(path);
+  for(const row of rows)register(...row);
+  resolvedPaths.add(path)
+ })
+}
 async function ensureCollection(c){
  if(c.rows)return;
- const res=await fetch(c.path,{credentials:'same-origin',cache:'no-store',redirect:'error'});
- if(!res.ok)throw Error('加载失败');
- const data=await res.json();
- if(data.length!==c.count||data.some((p,i)=>(p.paperId??p.d)!==c.items[i][0]))throw Error('目录不匹配');
- c.rows=data.map((p,i)=>adapt(p,c,i));
- c.lookup=new Map(c.rows.map(p=>[p.d,p]))
+ if(!c.loading)c.loading=(async()=>{
+  const info=await catalogFile(c.path);
+  if(info.collectionId!==c.collectionId||info.count!==c.count)throw Error('目录不匹配');
+  const data=(await parallel(info.pages,catalogFile)).flat();
+  if(data.length!==c.count)throw Error('目录不完整');
+  Object.assign(c,info);
+  const rows=data.map((p,i)=>adapt(p,c,i));
+  const map=new Map(rows.map(p=>[p.d,p]));
+  if(map.size!==c.count)throw Error('论文标识重复');
+  for(const p of rows)register(p.d,p.t,p.doi,p.sets);
+  c.rows=rows;c.lookup=map
+ })().finally(()=>delete c.loading);
+ return c.loading
+}
+async function prepareResume(c,pos){
+ await ensureCollection(c);
+ if(pos?.q?.trim()&&['all','b',''].includes(pos.scope||'')&&!c.text)await loadSearch(c)
+}
+async function detailsFor(c,p){
+ const n=Math.floor(p.i/c.span),path=c.details[n];
+ let block=blocks.get(path);
+ if(!block){
+  block=await catalogFile(path);
+  if(blocks.size>=6)blocks.delete(blocks.keys().next().value);
+  blocks.set(path,block)
+ }
+ const extra=block[p.i%c.span];
+ if(extra?.id!==p.d)throw Error('分片不匹配');
+ return {...p,...extra}
+}
+async function runExport(rows,format){
+ const c=activeSet;
+ const targets=[...new Set(rows.map(p=>Math.floor(p.i/c.span)))];
+ const grouped=new Map(targets.map(n=>[n,[]]));
+ rows.forEach((p,i)=>grouped.get(Math.floor(p.i/c.span)).push([p,i]));
+ const out=[];
+ try{
+  await parallel(targets,async n=>{
+   if(c!==activeSet)throw Error();
+   const group=grouped.get(n);
+   await detailsFor(c,group[0][0]);
+   for(const [p,i] of group)out[i]=await detailsFor(c,p)
+  });
+  if(c===activeSet)format(out,rows===papers)
+ }catch{say('导出未完成，请检查网络并重试')}
+}
+function loadSearch(c){
+ if(!c.loadingText)c.loadingText=parallel(c.search,async(path,i)=>{
+  const data=await catalogFile(path);
+  return data.map(([id,b,zh,q,g])=>({id,abstract:(b+' '+zh).toLowerCase(),full:[b,zh,q,g].join('\n').toLowerCase()}))
+ }).then(parts=>{
+  const text=parts.flat();
+  if(text.length!==c.count||text.some((x,i)=>x.id!==c.rows?.[i].d))throw Error('搜索目录不匹配');
+  c.text=text
+ }).finally(()=>delete c.loadingText);
+ return c.loadingText
 }
 async function initLibrary(){
  for(const c of manifest){
   const id=c.collectionId;
-  collections.set(id,c);
-  $('collection').add(new Option(titleOf(c),id));
-  c.ids=new Set();
-  for(const [d,t,doi] of c.items){
-   c.ids.add(d);
-   if(!byId.has(d))byId.set(d,{d,t,z:t,doi:doi??(d.startsWith('10.')?d:null),collections:[]});
-   byId.get(d).collections.push(id)
-  }
- }
- for(const [id] of byId) M[id]=readCache(id)||{};
- for(const meta of readCache('unresolved')||[]){
-  const id=meta.paperId;
-  if(!byId.has(id)&&readCache(id))rememberUnknown(id,readCache(id),meta)
+  collections.set(id,c);c.ids=new Set();
+  $('collection').add(new Option(titleOf(c),id))
  }
  const initial=collections.get(readCache('activeSet'))||collections.get(legacy);
  await ensureCollection(initial);
+ const prior=readCache('positions4')?.[initial.collectionId];
+ if(prior?.q)await prepareResume(initial,prior).catch(()=>{});
+ const saved=[];
+ try{
+  for(let i=0;i<localStorage.length;i++){
+   const key=localStorage.key(i);
+   if(!key?.startsWith(prefix))continue;
+   const id=key.slice(prefix.length);
+   if(!/^(10\.\d{4,9}\/|[a-z][a-z0-9-]*:)/.test(id))continue;
+   const m=readCache(id);
+   if(m){M[id]=m;saved.push(id)}
+  }
+ }catch{storage=false}
+ const lastPos=readCache('position'),out=readCache('outgoing');
+ await resolveIds([...saved,lastPos?.doi,out?.doi]);
+ for(const meta of readCache('unresolved')||[]){
+  const id=meta.paperId;
+  if(!byId.has(id)&&M[id])rememberUnknown(id,M[id],meta)
+ }
  activate(initial.collectionId);
  $('collection').onchange=()=>switchCollection($('collection').value)
 }
@@ -59,6 +156,14 @@ function rememberUnknown(id,m,meta={}){
  return store('unresolved',[...byId.values()].filter(p=>p.unresolved).map(p=>({paperId:p.d,title:p.t,doi:p.doi,collections:p.collections})))
 }
 function activate(id){
+ if(activeSet&&activeSet.collectionId!==id){
+  const prev=activeSet;
+  for(const row of prev.rows)if(!M[row.d]&&!resolvedPaths.has(lookup[bucket(row.d,lookup.length)])&&!collections.get(id)?.lookup?.has(row.d)){
+   byId.delete(row.d);
+   for(const key of row.sets)collections.get(key)?.ids.delete(row.d)
+  }
+  for(const key of ['rows','lookup','text','programGroups','slots'])delete prev[key]
+ }
  activeSet=collections.get(id)||collections.get(legacy);
  papers=activeSet.rows;visibleIds=activeSet.lookup;
  // Build reader filters from actual subjects. Legacy screening codes remain source metadata.
@@ -102,14 +207,14 @@ function activate(id){
  initProgram(activeSet)
 }
 async function switchCollection(id){
- if(id===activeSet.collectionId)return;
+ if(id===activeSet.collectionId||$('collection').disabled)return;
  note(false);closeRail();interaction=true;
  $('collection').disabled=true;
  const frame=document.querySelector('.frame');
  frame.inert=true;
  try{
   $('cloudText').textContent='加载论文…';
-  await ensureCollection(collections.get(id))
+  await prepareResume(collections.get(id),positions[id])
  }catch{
   $('collection').value=activeSet.collectionId;
   say('无法加载该届，请检查网络或重新登录');return

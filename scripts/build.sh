@@ -11,4 +11,5 @@ node scripts/compile.mjs
 cp -R drizzle "$dist_root/"
 cp "$project_root/.openai/hosting.json" "$dist_root/.openai/hosting.json"
 
+node scripts/preview-adapter.mjs
 echo "Built $dist_root"

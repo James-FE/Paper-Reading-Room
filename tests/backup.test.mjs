@@ -1,3 +1,4 @@
+import {ASSETS} from '../scripts/local-assets.mjs'
 import {loadCatalog,legacy} from '../scripts/catalog/load.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,7 +20,7 @@ function fixture(){
   return db.prepare('INSERT INTO desk_history(owner,doi,saved,body) VALUES(?,?,?,?) RETURNING rev').bind(user,papers[code].d,Date.parse(time),JSON.stringify(plain({time:Date.parse(time),...m}))).all().results[0].rev
  }
  const request=async data=>{
-  const result=await worker.fetch(new Request('https://site.invalid/api/desk',{method:'POST',headers:{'x-desk':'3','content-type':'application/json','oai-authenticated-user-id':'A'},body:JSON.stringify(data)}),{DB:db})
+  const result=await worker.fetch(new Request('https://site.invalid/api/desk',{method:'POST',headers:{'x-desk':'3','content-type':'application/json','oai-authenticated-user-id':'A'},body:JSON.stringify(data)}),{ASSETS,DB:db})
   assert.equal(result.status,200);return result.json()
  }
  const payload=(day,rev)=>backupPayload(day,rev,request,byId)
@@ -74,7 +75,7 @@ test('rebuild 1,407 entries and validate using current import UI handler',async(
  const restore=pure+parser+";const M={},legacy='kdd-2026';"+html.slice(html.indexOf("$('file').onchange=async"),html.indexOf('let lang='))
  const els={file:{files:[new Blob([json])]},before:{},go:{},dialog:{close(){}}},cache=new Map()
  const noop=()=>{}
- new Function('$','byId','state','modal','put','unused','dump','refresh','plan','say','storage','current',restore)(k=>els[k],byId,()=>({}),t=>assert.equal(t,'确认合并备份'),(d,m)=>cache.set(d,m),(_,m)=>m,noop,noop,noop,noop,true,null)
+ new Function('$','byId','state','modal','put','resolveIds','dump','refresh','plan','say','storage','current',restore)(k=>els[k],byId,()=>({}),t=>assert.equal(t,'确认合并备份'),(d,m)=>cache.set(d,m),(_,m)=>m,noop,noop,noop,noop,true,null)
  await els.file.onchange();els.go.onclick()
  assert.equal(cache.size,1407)
  assert.equal(cache.get(papers[1406].d).note,'备注 #1406');assert.equal(cache.get(papers[1406].d).score,7)

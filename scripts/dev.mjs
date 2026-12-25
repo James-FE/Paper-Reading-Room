@@ -1,8 +1,9 @@
+import {ASSETS} from './local-assets.mjs'
 // Local preview only. All fixture data lives in a disposable, in-memory SQLite database.
 import {createServer} from 'node:http'
 import {localDB} from './local-db.mjs'
 import worker from '../dist/server/index.js'
-const env={DB:localDB()};
+const env={ASSETS,DB:localDB()};
 const preview = createServer(async(req,res)=>{
  try{
   let body='';req.setEncoding('utf8');for await(const s of req)body+=s;
