@@ -20,9 +20,21 @@ function withoutStyle(worker) {
   return worker.replace(pages[0], () => JSON.stringify(html.replace(/<style>[^<]*<\/style>/, '<style></style>')))
 }
 
+export function validAssets(assets) {
+  if (!Array.isArray(assets) || !assets.length) return false
+  const seen = new Set()
+  for (const item of assets) {
+    if (!Array.isArray(item) || item.length !== 2) return false
+    const [path,hash] = item
+    if (typeof path !== 'string' || !/^catalog\/(?:[\w-]+\/)*[\w-]+\.json$/.test(path)
+      || seen.has(path) || typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return false
+    seen.add(path)
+  }
+  return true
+}
+
 function valid(build) {
-  return typeof build?.worker === 'string' && build.worker.length && Array.isArray(build.assets)
-    && build.assets.length && build.assets.every(([path, hash]) => path.startsWith('catalog/') && /^[a-f0-9]{64}$/.test(hash))
+  return typeof build?.worker === 'string' && build.worker.length && validAssets(build.assets)
 }
 
 export function classify(paths, before, after) {

@@ -40,7 +40,23 @@ function build(git, sha) {
   }
 }
 
-export function plan(stable, target, cwd = process.cwd()) {
+export const versionId = value => typeof value === 'string' &&
+  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
+
+// Only the protected registration may supply a reviewed operations range.
+function equivalent(git, stable, registration, diff) {
+  const { version,review } = registration
+  if (!versionId(version) || review.version !== version || review.from !== stable || review.approved !== true
+    || !/^[a-f0-9]{40}$/.test(review.to) || git('cat-file','-t',review.to).toString().trim() !== 'commit') throw Error()
+  git('merge-base','--is-ancestor',stable,review.to)
+  const paths = diff(stable,review.to)
+  if (paths.some(p => !/^(scripts\/deploy\/.+\.mjs|tests\/deploy-[^/]+\.mjs|\.github\/workflows\/(ci|deploy-production)\.yml|docs\/.+\.md|README\.md)$/.test(p))) throw Error()
+  const a = build(git,stable), b = build(git,review.to)
+  if (classify([],a,b).level !== 'L0' || a.entryHash !== b.entryHash) throw Error()
+  return review.to
+}
+
+export function plan(stable, target, cwd = process.cwd(), registration = {}) {
   const git = (...args) => execFileSync('git',['--no-replace-objects','--no-lazy-fetch',...args],
     { cwd, stdio:'pipe', maxBuffer:32*1024*1024 })
   try {
@@ -49,13 +65,18 @@ export function plan(stable, target, cwd = process.cwd()) {
         return blocked('Expected full commit IDs')
     }
     if (stable === target) return { stable,target,...skip('Same stable commit') }
-    const paths = git('diff','--no-ext-diff','--no-renames','--name-only','-z',stable,target,'--')
+    const diff = (from,to) => git('diff','--no-ext-diff','--no-renames','--name-only','-z',from,to,'--')
       .toString().split('\0').filter(Boolean)
+    const comparisonBase = registration.review === undefined ? stable : equivalent(git,stable,registration,diff)
+    git('merge-base','--is-ancestor',comparisonBase,target)
+    const ids = { stable,target,comparisonBase }
+    if (comparisonBase === target) return { ...ids,...skip('Reviewed equivalent commit') }
+    const paths = diff(comparisonBase,target)
     const risk = sourceRisk(paths)
     if (risk) return { stable,target,...risk }
-    const before = build(git,stable)
+    const before = build(git,comparisonBase)
     const after = build(git,target)
-    return { stable,target,...classify(paths,before,after),workerHash:digest(after.worker),
+    return { ...ids,...classify(paths,before,after),workerHash:digest(after.worker),
       entryHash:after.entryHash,assets:after.assets }
   } catch {
     return blocked('Commit history unavailable or clean build could not be reproduced')
