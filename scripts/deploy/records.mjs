@@ -4,13 +4,25 @@ const integer = n => Number.isSafeInteger(n) && n >= 0
 const key = value => typeof value === 'string' && value.length > 0
 const pair = (a,b) => JSON.stringify([a,b])
 
+// Match worker/index.js validRecord without importing or running the Worker.
 function validRevision(body) {
-  return integer(body.time) && typeof body.star === 'boolean' && typeof body.read === 'boolean'
+  return Object.keys(body).length === 7 && integer(body.time)
+    && typeof body.star === 'boolean' && typeof body.read === 'boolean'
     && [body.note,body.why,body.tag].every(s => typeof s === 'string' && s.length <= 100000)
     && (body.score === null || integer(body.score) && body.score >= 1 && body.score <= 10)
 }
 
-// counts must come from the reader's independent totals, not the received array lengths.
+function primaryKey(table,row,body) {
+  if (table === 'desk_history') {
+    if (!integer(row.rev) || !row.rev || !key(row.doi) || !integer(row.saved) || !validRevision(body)) throw Error()
+    return row.rev
+  }
+  if (!integer(row.stamp) || !integer(body.stamp) || !key(body.doi)) throw Error()
+  if (table === 'desk_position') return row.owner
+  if (!key(row.collection_id) || !key(body.collectionId)) throw Error()
+  return pair(row.owner,row.collection_id)
+}
+
 function index(input, table) {
   const rows = input[table]
   if (!Array.isArray(rows) || input.counts[table] !== rows.length) throw Error()
@@ -19,18 +31,7 @@ function index(input, table) {
     if (!key(row.owner) || typeof row.body !== 'string') throw Error()
     const body = JSON.parse(row.body)
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error()
-    let id
-    if (table === 'desk_history') {
-      if (!integer(row.rev) || !row.rev || !key(row.doi) || !integer(row.saved) || !validRevision(body)) throw Error()
-      id = row.rev
-    } else {
-      if (!integer(row.stamp) || !integer(body.stamp) || !key(body.doi)) throw Error()
-      id = row.owner
-      if (table === 'desk_collection_position') {
-        if (!key(row.collection_id) || !key(body.collectionId)) throw Error()
-        id = pair(row.owner,row.collection_id)
-      }
-    }
+    const id = primaryKey(table,row,body)
     if (records.has(id)) throw Error()
     records.set(id,{ ...row, body })
   }
@@ -77,6 +78,9 @@ function comparePositions(a,b) {
   return result
 }
 
+// Each input supplies complete: true, independent counts by table name, and
+// three arrays named after the tables. Keep body as raw JSON text until here.
+// Only fixed codes leave this boundary, even when a reader throws.
 export function compareRecords(before,after) {
   try {
     const a = read(before), b = read(after)
