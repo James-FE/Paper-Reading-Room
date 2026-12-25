@@ -28,8 +28,8 @@ export async function quality(env,get,fallback) {
       if (run.path !== '.github/workflows/ci.yml' || run.event !== 'push' || run.head_branch !== 'main'
         || run.repository.full_name !== repository || run.head_repository.full_name !== repository
         || run.head_sha !== target) return 'BLOCKED'
-      if (run.status !== 'completed') return run.conclusion === null ? 'RUN_CI' : 'BLOCKED'
-      if (run.conclusion !== 'success') return 'BLOCKED'
+      // A pending run may already contain a failed job. It is not a missing result.
+      if (run.status !== 'completed' || run.conclusion !== 'success') return 'BLOCKED'
       id = run.id
       attempt = run.run_attempt
     }
@@ -54,7 +54,7 @@ export async function quality(env,get,fallback) {
 const outcomes = new Map([
   ['SKIPPED',['跳过','无需更新，保持原基线。']],
   ['CHECKED',['检查通过','核对结果，未发送更新。']],
-  ['BLOCKED',['阻止','核对授权、版本范围和必需检查。']],
+  ['BLOCKED',['阻止','核对授权、版本范围和必需检查。若原 CI 仍在排队或运行，请等待原 CI 完成后再手动发起。']],
   ['FAILED',['确认失败','核对原版本和请求结果，勿自动重试。']],
   ['VERIFIED',['已部署','仅模拟成功，未执行真实上线。']],
   ['REVIEW',['待核对','暂停使用和发布，核实活动版本与暴露风险，保留新增修订，由所有者决定是否回退。']]
