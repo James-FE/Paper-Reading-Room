@@ -59,4 +59,21 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
   const broken = commit()
   writeFileSync(join(cwd,'README.md'), 'docs')
   assert.equal(plan(broken, commit(), cwd).status, 'BLOCKED')
+
+  const branch = (...parents) => git('-c','user.name=Fixture','-c','user.email=test@example.invalid',
+    'commit-tree',docs+'^{tree}',...parents,'-m','side')
+  const side = branch('-p',base), unrelated = branch()
+  const outcomes = [base,side,unrelated].map(other => plan(style,other,cwd).status)
+  assert.deepEqual(outcomes, ['BLOCKED','BLOCKED','BLOCKED'], 'P01 reverse, divergent and unrelated')
+
+  const version = '11111111-1111-4111-8111-111111111111'
+  const review = { version, from:base, to:docs, approved:true }
+  const registered = plan(base,docs,cwd,{ version,review })
+  assert.equal(registered.stable,base)
+  assert.equal(registered.comparisonBase,docs)
+  assert.equal(registered.status,'SKIPPED')
+  for (const patch of [{version:'wrong'},{from:docs},{approved:false},{to:style},{to:side.slice(0,7)}])
+    assert.equal(plan(base,docs,cwd,{version,review:{...review,...patch}}).status,'BLOCKED')
+  writeFileSync(join(cwd,'.git','shallow'),style+'\n')
+  assert.equal(plan(base,style,cwd).status,'BLOCKED')
 })

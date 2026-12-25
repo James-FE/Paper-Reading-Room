@@ -47,3 +47,12 @@ test('A05 reject unexplained output, missing evidence and ambiguous page boundar
   expect([css], null, 'UNKNOWN', 'BLOCKED')
   expect([css], { ...styled, assets: [] }, 'UNKNOWN', 'BLOCKED')
 })
+
+test('P01 malformed or missing assets block even on both sides of a style change', () => {
+  const hash = 'a'.repeat(64)
+  for (const assets of [undefined, [null], [[42,hash]], [[null,hash]], [['catalog/a',[hash]]],
+    [['catalog/../a',hash]], [['catalog/a',hash,0]], Array(1), [...before.assets,...before.assets]]) {
+    const result = classify([css], { ...before,assets }, { ...styled,assets })
+    assert.equal(result.status, 'BLOCKED')
+  }
+})
