@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util'
 import { validAssets } from './classify.mjs'
 import { versionId } from './plan.mjs'
 import { readRecords,stableRecords } from './read-records.mjs'
+import { wranglerVersion as wrangler } from './toolchain.mjs'
 
 const blocked = reason => ({ status:'BLOCKED',reason })
 const hex = (s,n) => typeof s === 'string' && s.length === n && /^[a-f0-9]+$/.test(s)
@@ -52,15 +53,16 @@ export function inspect(evidence) {
   }
 }
 
-const wrangler = '4.50.0'
-
-async function verifySite(plan,registration,publish,io) {
+async function checkInputs(plan,registration,publish,io) {
   const rights = await io.permissions()
   if (rights.inspect !== true || rights.readD1 !== true || rights.bookmark !== true
     || publish && rights.updateWorker !== true) return blocked('INSUFFICIENT_PERMISSIONS')
-  const bundle = await io.bundle()
-  const live = await io.site()
-  return inspect({plan,registration,live,bundle})
+  const tool = await io.tool()
+  if (!/^\d+\.\d+\.\d+$/.test(wrangler) || tool.version !== wrangler || tool.compatible !== true)
+    return blocked('TOOL_MISMATCH')
+  const bundle = structuredClone(await io.bundle())
+  if (!matchesBuild(bundle,plan,registration.config)) return blocked('BUILD_MISMATCH')
+  return {bundle}
 }
 
 // Consume the trusted plan() result and protected registration, never dispatch
@@ -75,7 +77,9 @@ export async function preflight(planned,registered,mode,io) {
     const plan = structuredClone(planned), registration = structuredClone(registered)
     const quality = await io.quality(plan.target)
     if (quality.sha !== plan.target || quality.passed !== true) return blocked('QUALITY_FAILED')
-    const initial = await verifySite(plan,registration,publish,io)
+    const inputs = await checkInputs(plan,registration,publish,io)
+    if (!inputs.bundle) return inputs
+    const initial = inspect({plan,registration,live:await io.site(),bundle:inputs.bundle})
     if (initial.status !== 'READY') return initial
     const db = registration.config.d1_databases[0].database_id
     const first = await readRecords(io,db)
@@ -86,8 +90,11 @@ export async function preflight(planned,registered,mode,io) {
     const trial = await io.wrangler([...deploy,'--dry-run'])
     if (trial.ok !== true || trial.version !== wrangler || !matchesBuild(trial.bundle,plan,registration.config))
       return blocked('DRY_RUN_MISMATCH')
-    if (!stableRecords(before,await readRecords(io,db))) return blocked('DATA_UNSTABLE')
-    const final = await verifySite(plan,registration,publish,io)
+    const ready = await checkInputs(plan,registration,publish,io)
+    if (!ready.bundle) return ready
+    const baseline = await readRecords(io,db)
+    if (!stableRecords(before,baseline)) return blocked('DATA_UNSTABLE')
+    const final = inspect({plan,registration,live:await io.site(),bundle:ready.bundle})
     if (final.status !== 'READY') return final
     const {rollbackVersion} = initial
     if (!publish) return {status:'CHECKED',rollbackVersion}
