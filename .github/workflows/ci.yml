@@ -38,6 +38,14 @@ jobs:
         run: npm run check
       - name: Replay deployment classification against fixed Git history
         run: node --test tests/deploy-history.mjs
+      - name: Verify official Wrangler dry-run with fictional bindings
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version=$(node --input-type=module -e "import {wranglerVersion} from './scripts/deploy/toolchain.mjs'; console.log(wranglerVersion)")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund "wrangler@$version"
+          node --test tests/deploy-wrangler.mjs
       - name: Verify the hosted build matches the portable build
         if: runner.os == 'Linux'
         shell: bash

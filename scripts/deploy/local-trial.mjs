@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname,join,resolve } from 'node:path'
-import { isDeepStrictEqual as equal } from 'node:util'
+import { isDeepStrictEqual as equal,stripVTControlCharacters } from 'node:util'
 import { safeConfig } from './preflight.mjs'
 import { wranglerVersion as version } from './toolchain.mjs'
 
@@ -53,14 +53,21 @@ export function localTrial(plan,{config,directory},packageDir) {
     tool:()=>isolated(packageDir,()=>({version,compatible:true})),
     bundle:()=>inputs(),
     async wrangler(command) {
-      const args = ['deploy','--config','wrangler.json','--keep-vars','--message',plan.target,'--dry-run']
-      if (!equal(command,['wrangler@'+version,...args])) throw Error('TRIAL_REJECTED')
+      // The preflight message pins the SHA internally. Wrangler deploy rejects --message.
+      const args = ['deploy','--config','wrangler.json','--keep-vars']
+      if (!equal(command,['wrangler@'+version,...args,'--message',plan.target,'--dry-run'])) throw Error('TRIAL_REJECTED')
       return isolated(packageDir,(cwd,cli,node)=>{
         const bundle = inputs(cwd)
-        node([cli,...args,'--outdir','out'])
+        const report = stripVTControlCharacters(node([cli,...args,'--dry-run','--outdir','out']))
+          .split(/\r?\n/).map(line=>line.trim().replace(/\s+/g,' '))
+        const bindings = report.filter(line=>line.startsWith('env.')).sort()
+        if (!report.includes('--dry-run: exiting now.') || !equal(bindings,[
+          'env.ASSETS ('+config.services[0].service+') Worker',
+          'env.DB ('+config.d1_databases[0].database_name+') D1 Database'
+        ])) throw Error()
         const modules = readdirSync(join(cwd,'out'),{withFileTypes:true,recursive:true})
           .filter(file=>file.name !== 'README.md' && !file.name.endsWith('.map'))
-        if (modules.length !== 1 || !modules[0].isFile() || !/\.m?js$/.test(modules[0].name)) throw Error()
+        if (modules.length !== 1 || !modules[0].isFile() || modules[0].name !== 'entry.js') throw Error()
         const bytes = readFileSync(join(cwd,'out',modules[0].name))
         node(['--check','--input-type=module'],bytes)
         for (const part of ['OWNER_EMAIL','getIdentity','oai-authenticated-user-id','Access denied',
