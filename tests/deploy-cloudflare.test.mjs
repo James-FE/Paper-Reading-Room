@@ -144,6 +144,25 @@ test('Worker REST metadata proves both live versions, private catalog, single ow
   assert.equal((await s.read()).directory,directory)
 })
 
+test('Worker requires an actual catalog meta pointer and unambiguous routing inventory', async () => {
+  const path = '/workers/scripts/reader/content/v2'
+  const s = siteFixture()
+  s.routes[path] = JSON.stringify(s.routes[path])
+  assert.equal((await s.read()).directory,directory)
+  for (const mutate of [
+    r => { r[path] = '// /catalog/directory/'+directory+'.json' },
+    r => { r['/workers/domains'].result_info.total_pages = null },
+    r => { r['/zones/'+zone+'/workers/routes'].result.push({}) },
+    r => { r['/access/apps'].result[0].self_hosted_domains = ['wrong.invalid'] },
+    r => { r['/access/apps'].result[0].destinations[0].overrides = {} },
+    r => { r['/workers/scripts/reader/versions/'+version].result.resources.script_runtime.compatibility_flags = {} }
+  ]) {
+    const fixture = siteFixture()
+    mutate(fixture.routes)
+    await assert.rejects(fixture.read(),{message:'SITE_UNVERIFIED'},String(mutate))
+  }
+})
+
 test('Worker checks reject missing evidence, ambiguous bindings, public routes and Access bypasses', async () => {
   for (const mutate of [
     r => { r['/workers/subdomain'].result.subdomain = 'other' },

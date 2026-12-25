@@ -177,6 +177,37 @@ test('G03–G04 only control decisions and a validated pin enter job outputs', (
 const path = '.github/workflows/deploy-production.yml'
 const workflow = existsSync(path) ? readFileSync(path,'utf8') : ''
 
+test('M1.6-A simulation is explicit and refuses accidental injection of protected inputs',async()=>{
+  for (const key of ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG']) {
+    const result = await dispatch('ci',{...env,[key]:'private-marker'},ci().get)
+    assert.equal(result.status,'BLOCKED')
+  }
+  assert.match(workflow,/^  DEPLOY_TARGET: simulation$/m)
+})
+
+test('M1.6-A Git and clean builds cannot inherit private step inputs',async t=>{
+  const {default:child} = await import('node:child_process')
+  const {syncBuiltinESMExports} = await import('node:module')
+  const {plan} = await import('../scripts/deploy/plan.mjs')
+  const observed = []
+  process.env.ROOM_TEST_MARKER = 'private-marker'
+  t.mock.method(child,'execFileSync',(file,args,options)=>{
+    observed.push((options.env ?? process.env).ROOM_TEST_MARKER)
+    return file === 'git' && args[0] === 'rev-parse' ? target : 'unknown'
+  })
+  syncBuiltinESMExports()
+  try {
+    await dispatch('plan',{...env,DEPLOY_BASELINE:JSON.stringify({stable:other,version:'11111111-1111-4111-8111-111111111111'})})
+    plan(other,target)
+    assert.deepEqual(observed,[undefined,undefined,undefined])
+    assert.match(readFileSync('scripts/deploy/plan.mjs','utf8'),/build-local\.mjs'\],\{[^}]*env:/)
+  } finally {
+    delete process.env.ROOM_TEST_MARKER
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
 test('G01 static workflow is manual only, owner only, main only, no reruns or cancellation', () => {
   assert.match(workflow,/^name: Deploy Production$/m)
   assert.match(workflow,/^on:\n  workflow_dispatch:\n/m)
