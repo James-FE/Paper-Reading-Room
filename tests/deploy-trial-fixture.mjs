@@ -20,19 +20,21 @@ export function fixture(t) {
   const p = {target,entryHash:digest(readFileSync(config.main)),workerHash:digest(worker)}
   mkdirSync(join(dir,'bin'))
   writeFileSync(join(dir,'package.json'),JSON.stringify({name:'wrangler',version:wranglerVersion}))
-  function cli(output,version = wranglerVersion) {
+  function cli(output,version = wranglerVersion,bindings = 'env.DB (fixture-db) D1 Database\nenv.ASSETS (catalog) Worker') {
     writeFileSync(join(dir,'bin/wrangler.js'),`
       const fs = require('node:fs'), args = process.argv.slice(2)
       if (process.env.PRIVATE_MARKER || process.env.GITHUB_TOKEN || process.env.WRANGLER_SEND_METRICS !== 'false')
         throw Error('private-marker')
       if (args[0] === '--version') { console.log(${JSON.stringify(version)}); process.exit() }
-      if (args[0] !== 'deploy' || !args.includes('--dry-run') || !args.includes('--keep-vars')
+      if (args[0] !== 'deploy' || args.includes('--message') || !args.includes('--dry-run') || !args.includes('--keep-vars')
         || !args.includes('--outdir') || fs.existsSync('.env') || fs.existsSync('.git')
         || JSON.parse(fs.readFileSync('wrangler.json')).main !== 'cloudflare/entry.mjs'
         || !fs.existsSync('dist/server/index.js')) throw Error('private-marker')
       const dir = args[args.indexOf('--outdir')+1]
       fs.mkdirSync(dir,{recursive:true})
       fs.writeFileSync(dir+'/entry.js',${JSON.stringify(output)})
+      console.log(${JSON.stringify(bindings)})
+      console.log('--dry-run: exiting now.')
     `)
   }
   const body = worker.toString().replace('export default {','const room = {')+'\n'+
