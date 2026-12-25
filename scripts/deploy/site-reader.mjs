@@ -20,6 +20,7 @@ async function checkAccess(get,r) {
   const apps = await list(get,'/access/apps')
   const app = apps.find(a=>a.id === r.accessApp)
   requireEvidence(app.type === 'self_hosted' && app.domain === r.domain && versionId(app.id)
+    && (app.options_preflight_bypass === undefined || app.options_preflight_bypass === false)
     && apps.filter(a=>a.id === app.id).length === 1
     && (app.self_hosted_domains === undefined || equal(app.self_hosted_domains,[r.domain])))
   for (const a of apps) {
@@ -40,6 +41,31 @@ async function checkAccess(get,r) {
   requireEvidence(policies.length === 1 && policy.decision === 'allow' && typeof email === 'string' && /^\S+@\S+$/.test(email)
     && equal(policy.include,[{email:{email}}]) && equal(policy.exclude,[]) && equal(policy.require,[])
     && createHash('sha256').update(email.trim().toLowerCase()).digest('hex') === r.ownerHash)
+  if (app.policies !== undefined) {
+    requireEvidence(Array.isArray(app.policies) && app.policies.length === 1)
+    const [embedded] = app.policies
+    requireEvidence(embedded.decision === 'allow' || versionId(embedded.id))
+    for (const field of ['id','decision','include','exclude','require'])
+      if (Object.hasOwn(embedded,field)) requireEvidence(equal(embedded[field],policy[field]))
+  }
+}
+
+// Only accept the single JSON page emitted by compile.mjs and served by worker/index.js.
+function checkCatalog(source,directory) {
+  const lines = source.split(/\r?\n/)
+  const pages = lines.filter(line=>line.startsWith('const page = '))
+  const route = "  if(u.pathname==='/'||u.pathname==='/index.html')return new Response(page,"
+  requireEvidence(pages.length === 1 && pages[0].endsWith(';') && !source.includes('/*')
+    && lines.some(line=>line.startsWith(route)))
+  const html = JSON.parse(pages[0].slice('const page = '.length,-1))
+  const pointer = '/catalog/directory/'+directory+'.json'
+  const paths = new Set(source.match(/\/catalog\/directory\/[a-f0-9]{64}\.json/g))
+  const tag = '<meta name="catalog" content="'+pointer+'">'
+  const [markup,script] = html.split('\n<script>')
+  requireEvidence(paths.size === 1 && paths.has(pointer) && !html.includes('<!--')
+    && html.match(/<meta name="catalog"/g)?.length === 1
+    && markup.endsWith('\n'+tag)
+    && script?.split('\n').includes("const {manifest,legacy,lookup}=await catalogFile(document.querySelector('meta[name=catalog]').content);"))
 }
 
 async function active(get,base,version) {
@@ -96,10 +122,7 @@ export async function readSite(r,token,request = fetch) {
     await checkAccess(get,r)
     const base = '/workers/scripts/'+config.name
     const source = await get(base+'/content/v2',true)
-    const paths = new Set(source.match(/\/catalog\/directory\/[a-f0-9]{64}\.json/g))
-    const pointer = '/catalog/directory/'+r.directory+'.json'
-    requireEvidence(paths.size === 1 && paths.has(pointer)
-      && source.replaceAll('\\"','"').includes('<meta name="catalog" content="'+pointer+'">'))
+    checkCatalog(source,r.directory)
     await active(get,'/workers/scripts/'+catalog,catalogVersion)
     await active(get,base,version)
     return {account,domain,config,traffic:[{version,percent:100}],secrets:{OWNER_EMAIL:secret.type},
