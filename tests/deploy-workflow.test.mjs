@@ -177,6 +177,37 @@ test('G03–G04 only control decisions and a validated pin enter job outputs', (
 const path = '.github/workflows/deploy-production.yml'
 const workflow = existsSync(path) ? readFileSync(path,'utf8') : ''
 
+test('M1.6-B production cannot be enabled by environment or credentials alone',async()=>{
+  const production = {...env,GITHUB_ACTIONS:'true',DEPLOY_TARGET:'production'}
+  let lookups = 0
+  const get = path=>{lookups++;return ci().get(path)}
+  for (const patch of [{},{CF_SITE_READ_TOKEN:'fake',CF_D1_READ_TOKEN:'other',CF_CHECK_CONFIG:'{}'}]) {
+    const result = await dispatch('ci',{...production,...patch},get)
+    assert.equal(result.status,'BLOCKED')
+  }
+  assert.equal(lookups,0)
+  const offline = ()=>{throw Error('unexpected Cloudflare request')}
+  for (const patch of [{GITHUB_ACTOR:'other'},{DEPLOY_MODE:'publish'},{GITHUB_RUN_ATTEMPT:'2'}])
+    assert.equal((await dispatch('ci',{...production,...patch},get,undefined,offline)).status,'BLOCKED')
+  assert.equal(lookups,0)
+  assert.equal((await dispatch('ci',production,get,undefined,offline)).status,'PASS')
+})
+
+test('M1.6-B handoff keeps simulation separate from the unconnected check-only steps',()=>{
+  assert.doesNotMatch(workflow,/environment:|inputs\.target|CF_.*TOKEN/)
+  const steps = workflow.split(/\n      - /)
+  const runs = steps.filter(s=>s.includes('dispatch.mjs run'))
+  assert.equal(runs.length,2)
+  assert.match(runs[0],/if: env.DEPLOY_TARGET == 'simulation'/)
+  const guard = "if: env.DEPLOY_TARGET == 'production' && inputs.mode == 'check'"
+  const build = steps.find(s=>s.includes('node scripts/build-local.mjs'))
+  assert.ok(build.includes(guard) && steps.indexOf(build)<steps.indexOf(runs[1]))
+  assert.ok(runs[1].includes(guard))
+  assert.doesNotMatch(runs[1],/SIMULATION|inputs\.mode \}\}/)
+  for (const key of ['DEPLOY_PIN','CI_GATE','CI_SHA']) assert.ok(runs[1].includes(key+':'))
+  assert.match(runs[1],/DEPLOY_MODE: check/)
+})
+
 test('M1.6-A simulation is explicit and refuses accidental injection of protected inputs',async()=>{
   for (const key of ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG']) {
     const result = await dispatch('ci',{...env,[key]:'private-marker'},ci().get)

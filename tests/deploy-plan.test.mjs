@@ -59,6 +59,18 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
     assert.equal(prepared.status,'CHECK')
     assert.match(prepared.pin,/^[a-f0-9]{64}$/)
     const gate = {DEPLOY_PIN:prepared.pin,CI_GATE:'PASS',CI_SHA:style}
+    await dispatchTest.test('M1.6-B offline production planning cannot reuse simulation or read without credentials',async()=>{
+      let calls = 0
+      const offline = ()=>{calls++;throw Error('unexpected request')}
+      const prod = (stage,patch={})=>dispatch(stage,{...env,GITHUB_ACTIONS:'true',DEPLOY_TARGET:'production',...patch},get,cwd,offline)
+      const planned = await prod('plan')
+      assert.equal(planned.status,'CHECK')
+      assert.notEqual(planned.pin,prepared.pin)
+      assert.equal((await prod('run',gate)).status,'BLOCKED')
+      for (const patch of [{},{CF_CHECK_CONFIG:'{'},{DEPLOY_MODE:'publish'}])
+        assert.equal((await prod('run',{...gate,DEPLOY_PIN:planned.pin,...patch})).status,'BLOCKED')
+      assert.equal(calls,0)
+    })
     assert.equal((await run('run',{...gate,CI_SHA:docs})).status,'BLOCKED')
     assert.equal((await run('run',{...gate,CI_SHA:undefined})).status,'BLOCKED')
     assert.equal((await run('run',{...gate,CI_GATE:'BLOCKED'})).status,'BLOCKED')

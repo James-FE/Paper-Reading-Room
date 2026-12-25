@@ -204,8 +204,16 @@ function productionFixture(t) {
   const request = (url,init) => url.includes('/d1/database/') ? data.request(url,init) : site.request(url,init)
   const run = (main=()=>p.target,transport=request) =>
     checkProduction(planned,{stable,version},env,main,transport,dir)
-  return {site,data,run,env,request}
+  return {site,data,run,env,request,planned,dir}
 }
+
+test('M1.6-B no ambient fetch fallback even with valid simulated configuration',async t=>{
+  const {env,planned,dir} = productionFixture(t)
+  const network = t.mock.method(globalThis,'fetch',()=>{throw Error('offline')})
+  const result = await checkProduction(planned,{stable,version},env,()=>planned.target,undefined,dir)
+  assert.equal(result.status,'BLOCKED')
+  assert.equal(network.mock.callCount(),0)
+})
 
 for (const [name,patch] of [
   ['OPTIONS bypass',{options_preflight_bypass:true}],
