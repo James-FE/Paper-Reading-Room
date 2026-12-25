@@ -12,28 +12,32 @@ function requireEvidence(ok) {
 async function list(get,path) {
   const {result,result_info:info} = await get(path)
   requireEvidence(Array.isArray(result) && info.page === 1 && info.count === result.length
-    && info.total_count === result.length && info.total_pages <= 1)
+    && info.total_count === result.length && (info.total_pages === 1 || !result.length && info.total_pages === 0))
   return result
 }
 
 async function checkAccess(get,r) {
   const apps = await list(get,'/access/apps')
   const app = apps.find(a=>a.id === r.accessApp)
-  requireEvidence(app.type === 'self_hosted' && app.domain === r.domain && versionId(app.id))
+  requireEvidence(app.type === 'self_hosted' && app.domain === r.domain && versionId(app.id)
+    && apps.filter(a=>a.id === app.id).length === 1
+    && (app.self_hosted_domains === undefined || equal(app.self_hosted_domains,[r.domain])))
   for (const a of apps) {
+    requireEvidence(a.destinations === undefined || Array.isArray(a.destinations))
     const targets = a.destinations?.length ? a.destinations : (a.self_hosted_domains ?? [a.domain]).map(uri=>({uri}))
     if (a.id === app.id) {
       requireEvidence(targets.length === 1 && targets[0].uri === r.domain
-        && (!a.destinations?.length || targets[0].type === 'public') && !targets[0].overrides?.length)
+        && (!a.destinations?.length || targets[0].type === 'public')
+        && (targets[0].overrides === undefined || equal(targets[0].overrides,[])))
     } else {
       requireEvidence(targets.length && targets.every(t=>typeof t.uri === 'string'
-        && !t.uri.includes('*') && t.uri.split('/')[0].toLowerCase() !== r.domain))
+        && /^[a-z0-9.-]+(\/.*)?$/i.test(t.uri) && t.uri.split('/')[0].toLowerCase().replace(/\.$/,'') !== r.domain))
     }
   }
   const policies = await list(get,'/access/apps/'+app.id+'/policies')
   const [policy] = policies
   const email = policy.include[0].email.email
-  requireEvidence(policies.length === 1 && policy.decision === 'allow' && typeof email === 'string'
+  requireEvidence(policies.length === 1 && policy.decision === 'allow' && typeof email === 'string' && /^\S+@\S+$/.test(email)
     && equal(policy.include,[{email:{email}}]) && equal(policy.exclude,[]) && equal(policy.require,[])
     && createHash('sha256').update(email.trim().toLowerCase()).digest('hex') === r.ownerHash)
 }
@@ -52,7 +56,8 @@ async function worker(get,name,id,enabled,date) {
   const {script_runtime:runtime,bindings} = result.resources
   const {result:hosts} = await get(base+'/subdomain')
   const {result:timers} = await get(base+'/schedules')
-  requireEvidence(result.id === id && runtime.compatibility_date === date && !runtime.compatibility_flags?.length
+  requireEvidence(result.id === id && runtime.compatibility_date === date
+    && (runtime.compatibility_flags === undefined || equal(runtime.compatibility_flags,[]))
     && Array.isArray(bindings) && hosts.enabled === enabled && hosts.previews_enabled === false
     && equal(timers.schedules,[]))
   return bindings
@@ -86,13 +91,15 @@ export async function readSite(r,token,request = fetch) {
     for (const zone of zones) {
       requireEvidence(zone.account.id === account && /^[a-f0-9]{32}$/.test(zone.id))
       const {result} = await api('/zones/'+zone.id+'/workers/routes')
-      requireEvidence(Array.isArray(result) && result.every(route=>!names.includes(route.script)))
+      requireEvidence(Array.isArray(result) && result.every(route=>typeof route.script === 'string' && !names.includes(route.script)))
     }
     await checkAccess(get,r)
     const base = '/workers/scripts/'+config.name
     const source = await get(base+'/content/v2',true)
     const paths = new Set(source.match(/\/catalog\/directory\/[a-f0-9]{64}\.json/g))
-    requireEvidence(paths.size === 1 && paths.has('/catalog/directory/'+r.directory+'.json'))
+    const pointer = '/catalog/directory/'+r.directory+'.json'
+    requireEvidence(paths.size === 1 && paths.has(pointer)
+      && source.replaceAll('\\"','"').includes('<meta name="catalog" content="'+pointer+'">'))
     await active(get,'/workers/scripts/'+catalog,catalogVersion)
     await active(get,base,version)
     return {account,domain,config,traffic:[{version,percent:100}],secrets:{OWNER_EMAIL:secret.type},

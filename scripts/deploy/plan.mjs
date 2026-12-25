@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url'
 import { blocked, classify, skip, sourceRisk } from './classify.mjs'
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+
+export function buildEnv() {
+  return Object.fromEntries(['PATH','SystemRoot','TEMP','TMP','TMPDIR']
+    .filter(key=>process.env[key] !== undefined).map(key=>[key,process.env[key]]))
+}
+
 const trusted = ['scripts/build-local.mjs','scripts/compile.mjs','scripts/catalog/load.mjs','app/bucket.js','cloudflare/entry.mjs']
 
 function build(git, sha) {
@@ -27,7 +33,7 @@ function build(git, sha) {
     }
     const read = path => readFileSync(join(cwd,path))
     const entry = read('cloudflare/entry.mjs')
-    execFileSync(process.execPath,['scripts/build-local.mjs'],{ cwd, stdio:'pipe' })
+    execFileSync(process.execPath,['scripts/build-local.mjs'],{ cwd, env:buildEnv(), stdio:'pipe' })
     const worker = read('dist/server/index.js').toString()
     const assets = readdirSync(join(cwd,'dist/assets'),{recursive:true,withFileTypes:true})
       .filter(f => f.isFile()).map(f => {
@@ -58,7 +64,7 @@ function equivalent(git, stable, registration, diff) {
 
 export function plan(stable, target, cwd = process.cwd(), registration = {}) {
   const git = (...args) => execFileSync('git',['--no-replace-objects','--no-lazy-fetch',...args],
-    { cwd, stdio:'pipe', maxBuffer:32*1024*1024 })
+    { cwd, env:buildEnv(), stdio:'pipe', maxBuffer:32*1024*1024 })
   try {
     for (const sha of [stable,target]) {
       if (!/^[0-9a-f]{40}$/.test(sha) || git('cat-file','-t',sha).toString().trim() !== 'commit')

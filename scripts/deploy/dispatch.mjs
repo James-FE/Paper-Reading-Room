@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { authorize,quality,sha,summary } from './workflow.mjs'
-import { plan,versionId } from './plan.mjs'
+import { buildEnv,plan,versionId } from './plan.mjs'
 import { simulate } from './simulate.mjs'
 import { checkProduction } from './production-check.mjs'
 
@@ -27,6 +27,7 @@ export async function dispatch(stage,env,get,cwd = process.cwd()) {
   try {
     const profile = env.DEPLOY_TARGET ?? 'simulation'
     if (!authorize(env) || !['simulation','production'].includes(profile)
+      || profile === 'simulation' && ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG'].some(k=>Object.hasOwn(env,k))
       || profile === 'production' && (env.GITHUB_ACTIONS !== 'true' || env.DEPLOY_MODE !== 'check')) return stop
     if (stage === 'ci') return {status:await quality(env,get,env.CI_FALLBACK)}
     if (!['plan','run'].includes(stage)) return stop
@@ -35,7 +36,7 @@ export async function dispatch(stage,env,get,cwd = process.cwd()) {
     if (stage === 'run' && (env.CI_GATE !== 'PASS' || env.CI_SHA !== target || env.DEPLOY_PIN !== pin)) return stop
     const baseline = JSON.parse(raw)
     if (!versionId(baseline.version) || !sha(baseline.stable)) return stop
-    const head = execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8',stdio:'pipe'}).trim()
+    const head = execFileSync('git',['rev-parse','HEAD'],{cwd,env:buildEnv(),encoding:'utf8',stdio:'pipe'}).trim()
     if (head !== target) return stop
     const p = plan(baseline.stable,target,cwd,baseline)
     if (stage === 'plan' && p.level === 'L0') return {status:'SKIPPED',rollbackVersion:baseline.version}
