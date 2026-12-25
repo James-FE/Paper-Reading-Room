@@ -101,6 +101,31 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 #teamForm button{justify-content:center;min-width:0;padding:6px;font-size:14px;background:#f1f2fa}
 #teamForm #teamApply{background:#5942bf;color:white}
 .team-summary{color:#555d77;font-size:14px;font-weight:500}
+.listTags{color:#5845ab;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;margin-top:5px}
+#chips{padding:0;margin-bottom:14px}
+#paperTags svg{width:15px;height:15px}
+#facets button{overflow-wrap:anywhere;max-width:100%}
+#tagsbox{margin:-6px 4px 0;background:white;border:1px solid #dde0ed;border-radius:10px;color:#394258}
+#tagsbox summary{display:flex;align-items:center;padding:10px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
+#tagsbox summary::-webkit-details-marker{display:none}
+#tagCount{margin-left:auto;color:var(--accent);font-size:13px;font-weight:500}
+#tagsbox summary:after{content:'';width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin:-3px 2px 0 9px}
+#tagsbox[open] summary:after{transform:rotate(225deg);margin-top:4px}
+#taglist{max-height:32vh;overflow:auto;padding:0 5px}
+#taglist p,.tagEditor p{font-size:14px;color:#646c81;margin:4px 6px 10px}
+.tagRow{display:flex;align-items:center}
+.tagRow button[data-tag]{min-width:0;gap:5px;padding:6px;font-size:14px}
+.tagRow button[data-delete]{width:30px;flex:none;justify-content:center;padding:0;color:#737c94}
+.tagRow button[data-delete]:hover,#deleteTag,#tagError{color:#b42939;background:#fff2f2}
+#tagEdit{font-size:14px;color:var(--accent);justify-content:center;border-top:1px solid #eee}
+.tagEditor{overflow-wrap:anywhere}
+#tagForm label{display:block;margin:16px 0 6px}
+#tagInput{width:100%;padding:10px;border:1px solid #ced3e1;border-radius:8px}
+#tagForm p{margin:8px 0 12px}
+#tagOptions{display:flex;flex-wrap:wrap;gap:7px;max-height:32vh;overflow:auto}
+#tagOptions button{white-space:normal;overflow-wrap:anywhere;font-size:14px;background:#f4f5fa;padding:7px 11px}
+#tagOptions button[aria-pressed=true]{color:#503cc4;background:#eeeaff;box-shadow:inset 0 0 0 1px #ada1ef}
+#tagForm .tagSave{background:#5942bf;color:white}
 </style></head>
 <body>
 <header>
@@ -137,7 +162,8 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 <section id="venueBlock" hidden><div class="caption">会议赛道</div><label class="sel"><select id="venueTrack" aria-label="会议赛道"></select></label></section>
 <section id="cycleBlock"><div class="caption">录用批次</div><label class="sel"><select id="cycle" aria-label="录用批次"></select></label>
 <label class="sel" hidden><select id="programSession" aria-label="手册场次"></select></label></section>
-<section id="tagsbox" hidden><div class="caption">我的标签</div><div id="taglist"></div></section>
+<details id="tagsbox"><summary>我的标签<span id="tagCount"></span></summary>
+<div id="taglist"></div><button id="tagEdit">＋ 给当前论文打标签</button></details>
 <div class="progress"><div class="flex">阅读进度<span class="push" id="progress"></span></div><div class="bar"><div id="fill"></div></div><button id="about" style="padding:5px 0;font-size:13px;color:#636d83"><i data-i="info"></i>数据来源与说明</button></div>
 </aside><div id="shade"></div>
 <section class="list">
@@ -181,7 +207,7 @@ document.querySelectorAll('[data-i]').forEach(el=>{el.innerHTML=ico(el.dataset.i
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),num=x=>x.toLocaleString('en-US');
 /* LIBRARY */
 let storage=true,view='lib',kind='',tag='',current,results=[],terms=[],page=0,alltags=[],timer,matchRE=null,filterChanged=false;
-const state=p=>M[p.d]||{}, tags=p=>[...new Set((state(p).tag||'').split(/[,，;；\n]/).map(t=>t.trim()).filter(Boolean))],hasNote=p=>!!(state(p).note?.trim()||state(p).why?.trim()), names=p=>p.byline;
+const state=p=>M[p.d]||{}, tags=p=>splitTags(state(p).tag),hasNote=p=>!!(state(p).note?.trim()||state(p).why?.trim()), names=p=>p.byline;
 function say(t){clearTimeout(timer);$('toast').hidden=false;$('toast').textContent=t;timer=setTimeout(()=>$('toast').hidden=true,2900)}
 function store(k,v){try{localStorage.setItem(prefix+k,JSON.stringify(v));return true}catch{storage=false;say('本地保存失败，请立即导出 JSON 备份');return false}}
 let last;try{last=JSON.parse(localStorage.getItem(prefix+'last'));localStorage.setItem(prefix+'test','1');localStorage.removeItem(prefix+'test')}catch{storage=false}
@@ -193,8 +219,7 @@ function side(){
  $('views').innerHTML=Object.entries(views).map(([k,v])=>'<button class="'+(view===k?'on':'')+'" data-view="'+k+'">'+ico(k)+v+'<span class="count">'+num(ct[k])+'</span></button>').join('');
  groupButtons();
  $('progress').textContent=num(n)+' / '+num(papers.length);$('fill').style.width=n/papers.length*100+'%';
- const counts=new Map();papers.forEach(p=>tags(p).forEach(t=>counts.set(t,(counts.get(t)||0)+1)));alltags=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
- $('tagsbox').hidden=!alltags.length;$('taglist').innerHTML=alltags.map((t,i)=>'<button data-tag="'+i+'" class="'+(tag===t?'on':'')+'">'+ico('tag')+'<span class="tagname">'+esc(t)+'</span><span class="count">'+counts.get(t)+'</span></button>').join('');
+ renderTags();
 }
 function highlighted(s,scope){if(!matchRE||!['all',scope].includes($('scope').value))return esc(s);let out='',i=0;for(const m of s.matchAll(matchRE)){out+=esc(s.slice(i,m.index))+'<mark>'+esc(m[0])+'</mark>';i=m.index+m[0].length}return out+esc(s.slice(i))}
 function badge(p){
@@ -272,7 +297,7 @@ function listNumber(p){
 function drawList(move=false){
  let n=results.length,st=page*size;
  $('count').textContent=num(n)+' 篇';
- $('items').innerHTML=results.slice(st,st+size).map((p,i)=>'<div class="item '+(p===current?'active':'')+'" data-pos="'+(i+st)+'" tabindex="0" role="button" aria-current="'+(p===current)+'"><div class="flex">'+badge(p)+listNumber(p)+'<span class="push"></span>'+(state(p).score?'<span class="smallscore">'+state(p).score+' 分</span>':'')+(hasNote(p)?ico('note','mini'):'')+(state(p).read?ico('read','mini'):'')+'<button aria-label="切换收藏" data-fav class="icon '+(state(p).star?'liked':'')+'">'+ico('star')+'</button></div><h3>'+highlighted(shownTitle(p),'t')+'</h3>'+(lang==='both'&&p.z?'<div class="entitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="meta"><span class="team-summary">'+teamLabel(p)+' · </span>'+highlighted(names(p),'a')+'</div></div>').join('')||'<div class="empty">'+ico('search')+'没有匹配的论文<button class="btn" data-reset>清空筛选</button></div>';
+ $('items').innerHTML=results.slice(st,st+size).map((p,i)=>'<div class="item '+(p===current?'active':'')+'" data-pos="'+(i+st)+'" tabindex="0" role="button" aria-current="'+(p===current)+'"><div class="flex">'+badge(p)+listNumber(p)+'<span class="push"></span>'+(state(p).score?'<span class="smallscore">'+state(p).score+' 分</span>':'')+(hasNote(p)?ico('note','mini'):'')+(state(p).read?ico('read','mini'):'')+'<button aria-label="切换收藏" data-fav class="icon '+(state(p).star?'liked':'')+'">'+ico('star')+'</button></div><h3>'+highlighted(shownTitle(p),'t')+'</h3>'+(lang==='both'&&p.z?'<div class="entitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="meta"><span class="team-summary">'+teamLabel(p)+' · </span>'+highlighted(names(p),'a')+'</div>'+listTags(p)+'</div>').join('')||'<div class="empty">'+ico('search')+'没有匹配的论文<button class="btn" data-reset>清空筛选</button></div>';
  $('range').textContent=n?num(st+1)+'–'+num(Math.min(n,st+size))+' / '+num(n):'0 篇';$('page').value=n?page+1:0;$('page').disabled=!n;$('pages').textContent='/ '+Math.ceil(n/size);$('prevPage').disabled=!page;$('nextPage').disabled=st+size>=n;
  if(move)$('items').scrollTop=0;
  let active=$('items').querySelector('.active');if(active&&move)active.scrollIntoView({block:'nearest'});
@@ -292,9 +317,9 @@ function detail(){
  let ppl=names(p).split(', '),preview=ppl.length>6?ppl.slice(0,5).join(', ')+' 等 '+ppl.length+' 人':ppl.join(', ');
  $('paper').innerHTML='<div class="flex" style="flex-wrap:wrap">'+badge(p)+'<span class="sub">'+esc(p.c==='symp'||p.c==='workshop'?'会议活动 · 非长文':activeSet.venueTracks?activeSet.venueTracks[p.k]+' · '+activeSet.cycles[p.c]:p.subjects?'AI 候选 · 篇幅待核实':activeSet.cycles?.[p.c])+'</span><span class="push num">#'+String(p.i+1).padStart(4,'0')+'</span></div><h1>'+highlighted(shownTitle(p),'t')+'</h1>'+(lang==='both'&&p.z?'<div class="altTitle">'+highlighted(p.t,'t')+'</div>':'')+'<div class="authors"><span id="authors">'+highlighted(preview,'a')+'</span><button id="aff">作者与机构</button><span class="team-summary" title="署名不能确认师生关系或实际分工">'+teamLabel(p)+'</span></div>'+
  '<div class="actions flex"><a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">'+ico('open')+'论文原文</a><button class="btn" id="copy">'+ico('copy')+'复制标题</button><button id="copydoi" class="btn" >'+(p.doi?'复制 DOI':'复制标识')+'</button><button id="collapseQA">'+(hideQA?'显示解读':'收起解读')+'</button></div>'+
- subjectLinks(p)+'<div id="readingText" aria-live="polite">正在加载摘要…</div><div class="abstract"><div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+(activeSet.collectionId==='cogsci-2026'?' · <a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>':'')+'</div>'+
+ '<div class="chips flex" id="chips"></div>'+subjectLinks(p)+'<div id="readingText" aria-live="polite">正在加载摘要…</div><div class="abstract"><div class="source flex">摘要来源 <a target="_blank" rel="noopener noreferrer" href="'+esc(p.source)+'">'+esc(p.sourceName)+'</a> · '+esc(p.d)+(activeSet.collectionId==='cogsci-2026'?' · <a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>':'')+'</div>'+
  (p.alt?'<p class="sub" style="font-size:14px;color:var(--mut)">索引题名　'+esc(p.alt)+'</p>':'')+
- (p.dup?'<div class="sub">官网的两条相同记录已合并。</div>':'')+(p.hint?'<div class="sub">'+esc(p.hint)+'</div>':'')+'<div class="chips flex" id="chips"></div></div>';
+ (p.dup?'<div class="sub">官网的两条相同记录已合并。</div>':'')+(p.hint?'<div class="sub">'+esc(p.hint)+'</div>':'')+'</div>';
  if($('subjects'))$('subjects').onclick=e=>{
   const k=e.target.closest('[data-subject]')?.dataset.subject;
   if(k){kind=k;refresh(p);$('back').click();$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})}
@@ -318,7 +343,7 @@ function detail(){
  $('copy').onclick=()=>copy(lang==='both'&&p.z?p.z+'\n'+p.t:shownTitle(p));$('copydoi').onclick=()=>copy(p.doi||p.d);
  $('why').value=state(p).why||'';$('memo').value=state(p).note||'';$('oldtitle').textContent=state(p).note?'查看已有笔记与标签':'补充笔记与标签（可选）';$('advance').disabled=$('next').disabled;rateUI();$('tags').value=state(p).tag||'';chips();saved();
 }
-function chips(){if($('chips'))$('chips').innerHTML=tags(current).map((t,i)=>'<button data-chip="'+i+'"># '+esc(t)+'</button>').join('')}
+function chips(){if($('chips'))$('chips').innerHTML='<button id="paperTags">'+ico('tag')+(tags(current).length?'编辑标签':'添加标签')+'</button>'+tags(current).map((t,i)=>'<button data-chip="'+i+'"># '+esc(t)+'</button>').join('')}
 function saved(){ $('saved').textContent=mark(state(current))}
 async function copy(text){try{await navigator.clipboard.writeText(text);say('已复制')}catch{modal('选中后复制','<textarea readonly id="manual">'+esc(text)+'</textarea>');$('manual').select()}}
 function pick(i,focus=false){
@@ -349,8 +374,14 @@ function resetFilters(){setTeam(null);if(activeSet.sessions)setAgendaPosition();
 function closeRail(){$('rail').classList.remove('show')}
 $('views').onclick=e=>{const v=e.target.closest('[data-view]');if(v){view=v.dataset.view;refresh();closeRail()}};
 $('tracks').onclick=e=>{const v=e.target.closest('[data-track]');if(v){const key=v.dataset.track;kind=kind===key?'':key;refresh();closeRail();if(!mql.matches)$('tracks').querySelector('[data-track="'+key+'"]')?.focus({preventScroll:true})}};
-$('taglist').onclick=e=>{const v=e.target.closest('[data-tag]');if(v){const t=alltags[v.dataset.tag];tag=t===tag?'':t;refresh();closeRail()}};
+$('tagsbox').ontoggle=()=>store('tagOpen.'+activeSet.collectionId,$('tagsbox').open);
+$('tagEdit').onclick=editTags;
+$('taglist').onclick=e=>{
+ const del=e.target.closest('[data-delete]');
+ if(del)return deleteTag(alltags[del.dataset.delete]);
+ const v=e.target.closest('[data-tag]');if(v){const t=alltags[v.dataset.tag];tag=t===tag?'':t;refresh();closeRail()}};
 $('paper').onclick=e=>{
+ if(e.target.closest('#paperTags'))return editTags();
  const program=e.target.closest('[data-program]')?.dataset;
  if(program){enterProgram(program.program,program.theme);return}
  const id=e.target.closest('[data-session]')?.dataset.session;if(id){enterSession(id);return}let v=e.target.closest('[data-chip]');if(v){tag=tags(current)[v.dataset.chip];refresh(current);document.body.classList.remove('reading')}};

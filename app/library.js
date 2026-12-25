@@ -207,7 +207,8 @@ function activate(id){
  if(activeSet.sessions)$('venues').parentElement.after($('agenda'),$('tracks').parentElement);
  else if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
  else $('teamBlock').after($('tracks').parentElement);
- $('venues').parentElement.after($('teamBlock'));
+ $('venues').parentElement.after($('teamBlock'),$('tagsbox'));
+ $('tagsbox').open=readCache('tagOpen.'+id)===true;
  for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k));
  initProgram(activeSet)
 }
@@ -458,6 +459,7 @@ function agendaFacets(bar){
   b.onclick=()=>{onRemove();refresh()};
   bar.append(b)
  }
+ if(tag)chip('# '+tag,()=>{tag=''});
  const [authors,orgs]=teamLabels(activeSet.team);
  if(authors)chip(authors,()=>setTeam({...activeSet.team,minAuthors:null,maxAuthors:null}));
  if(orgs)chip(orgs,()=>setTeam({...activeSet.team,minOrgs:null,maxOrgs:null,unknown:false}));
