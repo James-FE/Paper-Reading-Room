@@ -90,6 +90,8 @@ function position(p){
  interaction=true;
  const at=Math.max(Date.now()+offset,(posQueue?.stamp||0)+1);
  const pos={collectionId:activeSet.collectionId,doi:p.d,stamp:at,kind,tag:tag.slice(0,160),view,topic,order:$('order').value,seed,cycle:$('cycle').value,rating:$('rating').value,scope:$('scope').value,q:$('q').value.slice(0,512)};
+ if(activeSet.programGroups)pos.programSession=$('programSession').value;
+ if(activeSet.sessions)Object.assign(pos,{venueTrack:$('venueTrack').value,slot:$('slot').value,session:$('session').value});
  positions[pos.collectionId]=outbox[pos.collectionId]=remembered=pos;
  posQueue=Object.values(outbox)[0];store('activeSet',pos.collectionId);
  store('positions4',positions);store('outbox4',outbox);plan(350)
@@ -100,12 +102,14 @@ function restorePosition(pos){
  const target=visibleIds.get(pos.doi);
  restoring=true;
  try{
+  if(activeSet.sessions)setAgendaPosition(pos);
   kind=Object.hasOwn(track,pos.kind)?pos.kind:'';tag=typeof pos.tag==='string'?pos.tag:'';
   topic=Array.isArray(pos.topic)&&[0,1].includes(pos.topic[0])&&typeof pos.topic[1]==='string'?pos.topic:null;
   view=Object.hasOwn(views,pos.view)?pos.view:'lib';
   for(const id of ['order','cycle','rating','scope']){
    let el=$(id);el.value=pos[id]||'';if(el.selectedIndex===-1)el.selectedIndex=0
   }
+  if(activeSet.programGroups)setProgramSessions(pos.programSession);
   $('q').value=typeof pos.q==='string'?pos.q:'';
   if($('order').value==='rnd')randomOrder(pos.seed);
   refresh(target);

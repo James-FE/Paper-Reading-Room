@@ -4,7 +4,14 @@ const read=f=>fs.readFileSync(f,'utf8')
 export function compile({collections}=loadCatalog()) {
   const index=Object.fromEntries(collections.map(c=>[c.collectionId,c.ids]))
   const chunks={}
-  const manifest=collections.map(({shards,papers,ids,...meta})=>{
+  const manifest=collections.map(({shards,papers,ids,guide,guideData,...meta})=>{
+    // Enrich the authenticated chunk at build time. The archived KDD rows remain unchanged.
+    if(guideData){
+      const {entries,...directions}=guideData
+      meta.venueTracks=meta.tracks
+      Object.assign(meta,directions)
+      papers=papers.map(p=>({...p,...entries[p.d]}))
+    }
     const data=encode(papers)
     const path='/catalog/'+meta.collectionId+'/'+digest(data)+'.json'
     chunks[path]=data

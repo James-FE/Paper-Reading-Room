@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collect, mergeBatches, normalize, plain, screen } from '../scripts/catalog/cogsci.mjs'
@@ -73,4 +74,43 @@ test('CogSci subjects cover every ID and distinguish official slots from editori
   assert(ids('games').has(first.paperId)&&ids('llm').has(first.paperId))
   assert.equal(first.program,'T.12.4')
   assert(!ids('time').has(c.papers.find(p=>p.t.includes('temporal connectives')).paperId))
+})
+
+test('CogSci bilingual guides cover each record and cite its own abstract',()=>{
+  const {papers}=loadCatalog().collections.find(c=>c.collectionId==='cogsci-2026')
+  for(const p of papers){
+    for(const k of ['z','zh','q','g']) assert.match(p[k],/\p{Script=Han}/u,p.paperId+' '+k)
+    assert.match(p.q,/？$/)
+    assert.notEqual(p.q,p.g)
+    assert.equal(new Set(p.ev).size,2)
+    for(const excerpt of p.ev) assert(excerpt.trim() && p.b.includes(excerpt),p.paperId)
+  }
+  for(const k of ['zh','q','g']) assert.equal(new Set(papers.map(p=>p[k])).size,papers.length)
+})
+
+test('CogSci research directions cover all records independently of screening tiers',()=>{
+  const c=loadCatalog().collections.find(c=>c.collectionId==='cogsci-2026')
+  assert.deepEqual(c.subgroups.time,['forecast','biosignal','trajectory'])
+  const leaves=Object.keys(c.tracks).filter(k=>!Object.hasOwn(c.subgroups,k)&&!['priority','possible'].includes(k))
+  assert(c.papers.every(p=>p.subjects.length && p.subjects.every(k=>leaves.includes(k))))
+  assert.equal(c.papers.filter(p=>p.subjects.includes('biosignal')).length,30)
+})
+
+test('every matched CogSci program number resolves to an individual session',()=>{
+  const source=readFileSync('app/library.js','utf8')
+  const parse=new Function(source.slice(source.indexOf('function programSlot('),source.indexOf('function setProgramSessions('))+';return programSlot')()
+  const {papers}=loadCatalog().collections.find(c=>c.collectionId==='cogsci-2026')
+  const seen=new Set(),groups=new Set()
+  for(const p of papers){
+    const slot=parse(p.program)
+    if(p.c==='unknown'){assert.equal(slot,null);continue}
+    assert.ok(slot,p.program)
+    groups.add(slot.id)
+    const key=slot.id+'/'+slot.order
+    assert(!seen.has(key),key)
+    seen.add(key)
+  }
+  assert.equal(seen.size,374)
+  assert.deepEqual(parse('FT46.8'),{id:'FT.46',order:8})
+  assert.equal(groups.size,74)
 })

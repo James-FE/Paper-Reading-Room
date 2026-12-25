@@ -4,7 +4,7 @@
     "venue": "KDD",
     "year": 2026,
     "asOf": "2026-12-23",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "source": "https://kdd2026.kdd.org/papers/",
     "scope": "主会录用论文，两个批次、五个赛道",
     "count": 1407,
@@ -26,7 +26,9 @@
       "题名和作者以会议清单为准。按 DOI 匹配 OpenAlex（1,386 篇）和 Semantic Scholar（21 篇）。索引题名有差异时另行展示。公式、空格或符号可能因索引格式变化，引用时请核对原文。",
       "中文为自动翻译，结合术语修订，可能有误译、公式或数字偏差。主要使用 QuickMT en-zh（CC BY 4.0）及部分标题的 Hy-MT2 译文。解读由题名和摘要自动提炼，部分另行整理，未核验全文或后续研究。请用「对照」查看英文。 · https://huggingface.co/quickmt/quickmt-en-zh",
       "在线版按登录账号同步笔记、兴趣分、理由、已读、收藏、标签和阅读位置。离线 HTML 的旧记录需通过 JSON 导入。书库与赛道显示总数，列表显示组合筛选后的篇数。",
-      "搜索支持多词同时匹配。用英文双引号可搜索完整短语，例如 “\"time series\"”。点击选中的赛道或标签可取消筛选。"
+      "搜索支持多词同时匹配。用英文双引号可搜索完整短语，例如 “\"time series\"”。点击列表上方的赛道或场次可取消筛选。",
+      "研究方向由阅览室依据题名和摘要整理，允许交叉归类。同一方向内按 DOI 去重。官方赛道、录用批次和日程独立保留。",
+      "海报来自大会分配表，按两晚的主题和展板号列出 1,406 篇。口头报告参考 KDD 2026 Explorer 于 7 月 30 日整理的 Whova 日程快照，已关联 55 场的 283 篇，仅展示已匹配的报告。全部为韩国当地时间，变动以官方日程为准。"
     ],
     "shards": [
       {
@@ -89,14 +91,20 @@
         "count": 87,
         "sha256": "bf69a07d6fe68d6480e1626e4796e6f30d5dadafa8acc5d2cbf226c11d0d4be9"
       }
-    ]
+    ],
+    "guide": {
+      "path": "kdd-2026/guide.json",
+      "sha256": "d48d2d4473ec6b0fd334c9ca661f9c273ad26469afe8452380f8395a7525e99e"
+    },
+    "programUrl": "https://kdd2026.kdd.org/full-program/",
+    "posterUrl": "https://docs.google.com/spreadsheets/d/1k1nLQ-Ci_YJ-oy3D3O1Xl2wMAZ-ojOq2tXuq32oveY4/edit?gid=300395106"
   },
   {
     "collectionId": "cogsci-2026",
     "venue": "CogSci",
     "year": 2026,
     "scope": "AI 相关候选 · 篇幅待核实",
-    "version": "preview-2",
+    "version": "preview-4",
     "asOf": "2026-12-24",
     "source": "https://escholarship.org/uc/cognitivesciencesociety/48/0",
     "tracks": {
@@ -129,29 +137,29 @@
     "notes": [
       "研究方向依据题名、摘要和关键词整理。一条记录可以属于多个方向，各组数量不能相加。时序研究区分预测与序列建模、脑电与生理信号、行为与轨迹。大模型包含多模态模型，单独标记应用与辅助分析。",
       "官方日程按会议手册匹配，海报用主题字母，口头报告用专场名称。闪电报告仅列场次编号。16 条尚未匹配。专题研讨会和工作坊单列，不作为长文。",
-      "AI 初筛有 265 条优先核对和 125 条可能相关。首批 12 条有双语导读。出版元数据缺少页码，尚未确认长文。",
-      "原始题录和摘要来自 eScholarship，各条目版权归原作者，采用 CC BY 4.0 许可。已整理格式，部分条目附有机器翻译和导读。"
+      "全部 390 条均有中文题名、中文摘要和两问导读。出版元数据缺少页码，尚未确认长文。",
+      "原始题录和摘要来自 eScholarship，各条目版权归原作者，采用 CC BY 4.0 许可。已整理格式，中文摘要由 AI 依据英文摘要编译，部分细节有压缩。两问解读含对研究难点的推断，未核验全文。请用「对照」核对原文。"
     ],
     "shards": [
       {
         "path": "cogsci-2026/papers-001.json",
         "count": 120,
-        "sha256": "2eee054b2e7b1f67520a305198a4c785cd1908d36c9b4bac62032bc221458a50"
+        "sha256": "ba87671a15c4b603927ac8c92e445c918d204d2c93879043ef833b5b279baf0a"
       },
       {
         "path": "cogsci-2026/papers-002.json",
         "count": 120,
-        "sha256": "a396ba6f579825f5d2c3f4d7516e096c43cf8cd602db85cd6279e6b156b439d2"
+        "sha256": "5f478d3ccafd4d88c13b782233f5aa016a55ff3cbdfa57fb7c29be618112f75a"
       },
       {
         "path": "cogsci-2026/papers-003.json",
         "count": 120,
-        "sha256": "bb731651a2c8226e2a9d103f7a6f4d6da40bad71ad87e44bbd7a3d3a2f503065"
+        "sha256": "83dc7d57abc5575612830dfdcca219a2973dcbb771e3de92d9ac9d94958e01fb"
       },
       {
         "path": "cogsci-2026/papers-004.json",
         "count": 30,
-        "sha256": "23efaa7153fdcea6d3a0c149d4d4452bb9ead5c8586cddd669f218b17426055e"
+        "sha256": "613c9669818bf7a52d35f139c57cbb13b10b1990db63d6d6b554690b883ff7ef"
       }
     ],
     "count": 390,

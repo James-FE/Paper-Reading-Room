@@ -33,7 +33,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   }
   const {collections}=loadCatalog(path=>git('show',':catalog/'+path))
-  const expected=new Set(collections.flatMap(c=>c.shards.map(s=>'catalog/'+s.path)))
+  const expected=new Set(collections.flatMap(c=>c.shards.concat(c.guide||[]).map(s=>'catalog/'+s.path)))
   for(const path of paths) if(path.startsWith('catalog/')&&path!=='catalog/manifest.json'&&!expected.has(path))throw Error('Unlisted catalog path: '+path)
   if (!process.exitCode) console.log('Public file checks passed:', paths.length)
 }

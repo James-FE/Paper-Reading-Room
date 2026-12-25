@@ -13,12 +13,12 @@ function adapt(p,c,i){
  const row={a:'',b:'',alt:'',k:'',c:'',zh:'',q:'',g:'',ev:[],top:[[],[]],...p,d,doi,url,source,sourceName,hint,i};
  if(c.subgroups){
   const parents=Object.entries(c.subgroups).filter(([,keys])=>keys.some(k=>p.subjects.includes(k))).map(([key])=>key);
-  row.tier=p.k==='games'?'priority':p.k;
-  row.facets=[...parents,...p.subjects,row.tier];
-  row.top=[row.facets.slice(0,-1).map(k=>c.tracks[k]),p.top[1]];
+  row.facets=[...parents,...p.subjects];
+  row.top=[row.facets.map(k=>c.tracks[k]),p.top[1]];
   row.signals=p.top[0];
  }
- row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,c.cycles?.[row.c]].join('\n').toLowerCase();
+ if(c.collectionId==='cogsci-2026')row.slot=programSlot(p.program);
+ row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,row.slot?.id,c.cycles?.[row.c],c.venueTracks?.[p.k],...appearances(row,c).flatMap(a=>[a.label,a.en,a.info])].join('\n').toLowerCase();
  return row
 }
 async function ensureCollection(c){
@@ -60,10 +60,12 @@ function rememberUnknown(id,m,meta={}){
 }
 function activate(id){
  activeSet=collections.get(id)||collections.get(legacy);
- papers=activeSet.rows;track=activeSet.tracks||{};visibleIds=activeSet.lookup;
+ papers=activeSet.rows;visibleIds=activeSet.lookup;
+ // Build reader filters from actual subjects. Legacy screening codes remain source metadata.
+ const directions=activeSet.subgroups&&new Set(papers.flatMap(p=>p.facets));
+ track=directions?Object.fromEntries(Object.entries(activeSet.tracks).filter(([k])=>directions.has(k))):activeSet.tracks||{};
  $('collection').value=activeSet.collectionId;
  const provisional=activeSet.collectionId==='cogsci-2026';
- $('tracks').previousElementSibling.textContent=provisional?'研究方向 · 可交叉':'会议赛道';
  $('order').options[0].textContent=provisional?'推荐顺序':'官网顺序';
  $('venues').replaceChildren(...manifest.map(c=>{
   const button=document.createElement('button'),count=document.createElement('span');
@@ -86,10 +88,18 @@ function activate(id){
  $('cycle').setAttribute('aria-label',heading);
  $('cycle').replaceChildren(new Option(provisional?'全部场次与主题':'全部批次',''));
  const rail=$('rail');
- rail.classList.toggle('research',provisional);
- if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
+ rail.classList.toggle('research',!!activeSet.subgroups);
+ if($('tracks').dataset.collection!==id){
+  $('tracks').replaceChildren();
+  $('tracks').dataset.collection=id;
+  $('tracks').dataset.selection=''
+ }
+ setAgenda(activeSet);
+ if(activeSet.sessions)$('venues').parentElement.after($('agenda'),$('tracks').parentElement,$('venueBlock'),$('cycleBlock'));
+ else if(provisional)$('venues').parentElement.after($('tracks').parentElement,$('cycleBlock'));
  else $('rating').closest('section').after($('tracks').parentElement,$('cycleBlock'));
- for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k))
+ for(const [k,v] of cycles)$('cycle').add(new Option(v+' · '+num(papers.filter(p=>p.c===k).length)+' 篇',k));
+ initProgram(activeSet)
 }
 async function switchCollection(id){
  if(id===activeSet.collectionId)return;
@@ -151,34 +161,213 @@ function parentGroup(key){
 }
 function groupButtons(){
  const tree=activeSet.subgroups,keys=Object.keys(track);
- const pool=tree?papers.filter(p=>match(p,'')):papers;
- const count=k=>pool.filter(p=>inGroup(p,k)).length;
- const button=k=>'<button class="'+k+(kind===k||parentGroup(kind)===k?' on':'')+'" data-track="'+k+'" aria-pressed="'+(kind===k||parentGroup(kind)===k)+'"><i class="dot"></i>'+esc(track[k])+'<span class="count">'+count(k)+'</span></button>';
+ const filtered=tree&&hasFilters();
+ const count=k=>{
+  const total=papers.filter(p=>inGroup(p,k)).length;
+  if(!filtered)return '<span class="count">'+total+'</span>';
+  // Use the full filtered list, including papers on other pages.
+  const hits=results.filter(p=>inGroup(p,k)).length;
+  return '<span class="count" title="命中 '+hits+' 篇，共 '+total+' 篇">'+hits+'/'+total+'</span>'
+ };
+ const button=(k,label=track[k],child=false)=>'<button class="'+k+(kind===k?' on':'')+'" data-track="'+k+'" aria-pressed="'+(kind===k)+'">'+(child?'':'<i class="dot"></i>')+esc(label)+count(k)+'</button>';
  const el=$('tracks'),bar=$('facets');
+ el.previousElementSibling.textContent=tree?(filtered?'研究方向 · 命中/总数':'研究方向 · 可跨组'):'会议赛道';
  bar.replaceChildren();
- if(!tree){el.innerHTML=keys.map(button).join('');return}
- const main=Object.keys(tree),secondary=keys.filter(k=>!parentGroup(k)&&!['priority','possible'].includes(k));
- const expanded=el.querySelector('details')?.open||secondary.includes(kind)||['priority','possible'].includes(kind);
- el.innerHTML=main.map(button).join('')+'<details '+(expanded?'open':'')+'><summary>更多方向与初筛</summary>'+secondary.map(button).join('')+'<div class="caption">AI 相关性初筛</div>'+button('priority')+button('possible')+'</details>';
- const parent=parentGroup(kind);
- if(parent){
-  for(const k of [parent,...tree[parent]]){
-   const chip=document.createElement('button');
-   chip.dataset.group=k;
-   chip.setAttribute('aria-pressed',String(kind===k));
-   chip.textContent=(k===parent?'全部'+track[k]:track[k])+' '+count(k);
-   chip.onclick=()=>{kind=k===kind?parent:k;refresh()};
-   bar.append(chip)
+ if(activeSet.sessions||activeSet.programGroups)agendaFacets(bar);
+ if(!tree){el.innerHTML=keys.map(k=>button(k)).join('');return}
+ const selected=parentGroup(kind);
+ const previous=el.dataset.selection;
+ const opened=new Set(Array.from(el.querySelectorAll('details[open]'),d=>d.dataset.branch));
+ if(selected&&previous!==kind)opened.add(selected);
+ el.dataset.selection=kind;
+ const branch=k=>{
+  const children=tree[k].filter(key=>Object.hasOwn(track,key));
+  return '<details data-branch="'+k+'" class="'+k+(selected===k?' selected':'')+'"'+(opened.has(k)?' open':'')+'>'+
+   '<summary><i class="dot"></i>'+esc(track[k])+count(k)+ico('right','caret')+'</summary>'+
+   '<div class="subtracks">'+button(k,'全部'+track[k],true)+children.map(key=>button(key,track[key],true)).join('')+'</div></details>'
+ };
+ el.innerHTML=keys.filter(k=>tree[k]||!parentGroup(k)).map(k=>tree[k]?branch(k):button(k)).join('');
+ if(kind){
+  if(selected&&selected!==kind){
+   const parent=document.createElement('button');
+   parent.textContent=track[selected];
+   parent.onclick=()=>{kind=selected;refresh()};
+   bar.append(parent);
+   bar.insertAdjacentHTML('beforeend',ico('right','caret'))
   }
+  const clear=document.createElement('button');
+  clear.className='selected-topic';
+  clear.setAttribute('aria-label','取消方向筛选：'+track[kind]);
+  clear.innerHTML=esc(track[kind])+ico('close');
+  clear.onclick=()=>{kind='';refresh()};
+  bar.append(clear)
  }
 }
+// A program number identifies the session and, within it, the presentation.
+// The handbook has both FT46.8 and FT.46.6. Keep source text intact for display.
+function programSlot(code){
+ if(!code)return null;
+ const talk=/^(F?T)\.?(\d+)\.(\d+)$/.exec(code);
+ if(talk)return {id:talk[1]+'.'+talk[2],order:Number(talk[3])};
+ const poster=/^(P\d+)-[A-Z]-(\d+)$/.exec(code);
+ if(poster)return {id:poster[1],order:Number(poster[2])};
+ return /^[SW]\d+$/.test(code)?{id:code,order:1}:null
+}
+function setProgramSessions(selected=''){
+ const select=$('programSession'),cycle=$('cycle').value;
+ select.replaceChildren(new Option('全部场次',''));
+ select.parentElement.hidden=!activeSet.programGroups||cycle==='unknown';
+ if(select.parentElement.hidden)return;
+ const groups=new Map();
+ for(const {id,label,type,rows} of activeSet.programGroups.values()){
+  const n=cycle?rows.filter(p=>p.c===cycle).length:rows.length;
+  if(!n)continue;
+  if(!groups.has(type)){
+   const group=document.createElement('optgroup');
+   group.label=type;groups.set(type,group);select.append(group)
+  }
+  groups.get(type).append(new Option(label+' · '+n+' 条',id,false,id===selected))
+ }
+}
+function initProgram(c){
+ if(c.collectionId==='cogsci-2026'&&!c.programGroups){
+  const groups=new Map();
+  for(const p of papers){
+   if(!p.slot)continue;
+   const id=p.slot.id,poster=id.startsWith('P'),name=c.cycles[p.c];
+   const type=poster?'海报':name.split(' · ')[0];
+   const label=id+' · '+(poster?'海报场':name.split(' · ').pop());
+   if(!groups.has(id))groups.set(id,{id,type,label,rows:[]});
+   groups.get(id).rows.push(p)
+  }
+  c.programGroups=new Map([...groups].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})))
+ }
+ setProgramSessions()
+}
+function enterProgram(id,cycle=''){
+ resetFilters();
+ $('cycle').value=cycle;
+ setProgramSessions(id);
+ refresh();$('back').click()
+}
 function programInfo(p){
+ if(activeSet.sessions)return agendaDetails(p);
  if(!activeSet.programUrl)return '';
  const label=activeSet.cycles[p.c];
  const code=p.program?.replace(/^S(?=\d)/,'Symposium ').replace(/^W(?=\d)/,'Workshop ');
- return '<div class="program">'+(code?'<a href="'+esc(activeSet.programUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' · '+esc(code)+'</a>':esc(label))+'<span>'+esc(track[p.tier])+'</span></div>'
+ if(!p.slot)return '<div class="program">'+esc(label)+'</div>';
+ const {id}=p.slot,group=activeSet.programGroups.get(id);
+ const inTheme=id.startsWith('P')?'<button data-program="'+id+'" data-theme="'+p.c+'">同场同主题</button>':'';
+ return '<div class="program"><a href="'+esc(activeSet.programUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' · '+esc(code)+'</a>'+
+  '<button data-program="'+id+'" title="清除其他筛选，按手册编号查看本库收录的同场记录">看整场 · '+group.rows.length+' 条 '+ico('right','caret')+'</button>'+inTheme+'</div>'
 }
 function subjectLinks(p){
  if(!p.subjects)return '';
  return '<div id="subjects" class="subjects">'+p.subjects.map(k=>'<button data-subject="'+k+'">'+esc([track[parentGroup(k)],track[k]].filter(Boolean).join(' · '))+'</button>').join('')+'</div>'+programInfo(p)
+}
+
+// KDD has two independent appearances per paper. A poster number is unique only within a night.
+function slotKey(id,s){return id[0]+s.day+'-'+s.hours.slice(0,5)}
+function slotTitle(id,s){return '8/'+s.day+' '+(id[0]==='o'?'口头':'海报')+' '+s.hours}
+function appearances(p,c=activeSet){
+ return [p.talk,p.poster].filter(Boolean).map(([id,n])=>{
+  const s=c.sessions[id],oral=id[0]==='o';
+  const time=oral?n:s.hours;
+  const info='8/'+s.day+' '+time+' · '+s.room+(oral?'':' · 展板 '+n);
+  return {id,label:(oral?'口头':'海报')+' · '+s.name,info,en:s.en}
+ })
+}
+function setAgenda(c){
+ $('agenda').hidden=$('venueBlock').hidden=!c.sessions;
+ $('venueTrack').replaceChildren(new Option('全部赛道',''));
+ $('slot').replaceChildren(new Option('全部时段',''));
+ $('session').replaceChildren(new Option('全部场次与主题',''));
+ if(!c.sessions)return;
+ for(const [k,v] of Object.entries(c.venueTracks)){
+  $('venueTrack').add(new Option(v+' · '+papers.filter(p=>p.k===k).length+' 篇',k))
+ }
+ c.slots=new Map();
+ const counts=new Map();
+ for(const p of papers)for(const a of [p.poster,p.talk])if(a)counts.set(a[0],(counts.get(a[0])||0)+1);
+ for(const [id,s] of Object.entries(c.sessions)){
+  const key=slotKey(id,s);
+  if(!c.slots.has(key))c.slots.set(key,{label:slotTitle(id,s),items:[],total:0});
+  const block=c.slots.get(key);
+  block.items.push([id,s,counts.get(id)]);
+  block.total+=counts.get(id)
+ }
+ for(const [key,b] of c.slots){
+  const option=new Option(b.label,key);
+  option.title=b.label+' · '+b.total+' 篇';
+  $('slot').add(option)
+ }
+ const missing=papers.filter(p=>!p.poster&&!p.talk).length;
+ if(missing)$('slot').add(new Option('日程待核实 · '+missing+' 篇','unknown'));
+ $('posterSource').href=c.posterUrl;
+ $('talkSource').href=c.programUrl;
+ setSessions()
+}
+function setSessions(){
+ const slot=$('slot').value,select=$('session');
+ select.replaceChildren(new Option('全部场次与主题',''));
+ select.disabled=slot==='unknown';
+ for(const [key,block] of activeSet.slots){
+  if(slot&&key!==slot)continue;
+  const group=document.createElement('optgroup');
+  group.label=block.label;
+  for(const [id,s,count] of block.items){
+   const opt=new Option(s.name+' · '+count+' 篇'+(id[0]==='o'?' · '+s.room:''),id);
+   opt.title=s.en;
+   group.append(opt)
+  }
+  select.append(group)
+ }
+}
+function setAgendaPosition(pos={}){
+ const pick=(id,k)=>{const el=$(id);el.value=k||'';if(el.selectedIndex<0)el.selectedIndex=0};
+ pick('venueTrack',pos.venueTrack||pos.kind);
+ pick('slot',pos.slot);
+ setSessions();
+ pick('session',pos.session)
+}
+function agendaMatch(p){
+ if($('venueTrack').value&&p.k!==$('venueTrack').value)return false;
+ const slot=$('slot').value,id=$('session').value;
+ if(slot==='unknown')return !p.talk&&!p.poster;
+ if(!slot&&!id)return true;
+ const a=(id||slot)[0]==='o'?p.talk:p.poster;
+ return !!a&&(id?a[0]===id:slotKey(a[0],activeSet.sessions[a[0]])===slot)
+}
+function agendaFacets(bar){
+ function chip(title,onRemove){
+  const b=document.createElement('button');
+  b.innerHTML=esc(title)+ico('close');
+  b.setAttribute('aria-label','取消筛选：'+title);
+  b.onclick=()=>{onRemove();refresh()};
+  bar.append(b)
+ }
+ if(activeSet.programGroups){
+  const id=$('programSession').value,cycle=$('cycle').value;
+  if(id)chip(activeSet.programGroups.get(id).label,()=>setProgramSessions());
+  if(cycle)chip(activeSet.cycles[cycle],()=>{$('cycle').value='';setProgramSessions(id)});
+  return
+ }
+ const id=$('session').value,slot=$('slot').value,s=activeSet.sessions[id];
+ if(slot||id){
+  const label=s?s.name+' · '+slotTitle(id,s)+' · '+s.room:activeSet.slots.get(slot)?.label||'日程待核实';
+  chip(label,()=>{$('slot').value='';setSessions()})
+ }
+ if($('venueTrack').value)chip(activeSet.venueTracks[$('venueTrack').value],()=>{$('venueTrack').value=''});
+ if($('cycle').value)chip(activeSet.cycles[$('cycle').value],()=>{$('cycle').value=''})
+}
+function agendaDetails(p){
+ const items=appearances(p);
+ if(!items.length)return '<div class="program">日程待核实</div>';
+ return '<div class="agenda-links">'+items.map(a=>'<button data-session="'+a.id+'" title="'+esc(a.en)+'"><span>'+esc(a.label)+'<small>'+esc(a.info)+' · 韩国时间</small></span><strong>看整场 '+ico('right','caret')+'</strong></button>').join('')+'</div>'
+}
+function enterSession(id){
+ const s=activeSet.sessions[id];
+ resetFilters();
+ setAgendaPosition({slot:slotKey(id,s),session:id});
+ refresh();$('back').click()
 }
