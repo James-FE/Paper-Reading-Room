@@ -13,3 +13,17 @@ node scripts/deploy/plan.mjs <stable-sha> <target-sha>
 命令行仅输出摘要。模块的 `plan(stable, target)` 还返回已构建的静态清单。workerHash 和 entryHash 分别对应本地生成的 Worker 和入口源码，不代表最终上传包。
 
 `npm run check` 包含临时仓库回归。完整克隆还应运行 `node --test tests/deploy-history.mjs` 回放固定 README 差异，普通 CI 在 Linux 和 Windows 上执行两项。源码 ZIP 无需 Git 历史。
+
+## 离线预检（M1.3）
+
+不同提交必须具有可在本地证明的祖先关系。历史缺失、反向、分叉或静态清单格式异常均停止。不会自动拉取历史。
+
+受信任调用方可将独立审核的登记作为 `plan(stable, target, cwd, registration)` 的第四个参数。登记中的 `version` 为已确认的完整 Worker 版本 ID，`review` 需包含与该版本对应的 `version`、原提交 `from`、审查终点 `to` 和所有者确认的 `approved: true`。只允许指定运维和文档路径，两个端点的干净构建必须等价。比较起点不会改变稳定提交。登记不得来自待发布代码或普通运行参数。
+
+将同一份受保护登记和分类结果交给 `preflight(planResult, registration, mode, io)`。本阶段只有模拟接口，不提供联网或命令执行器。测试里的 `io` 展示所需证据，包括独立计数、同一次分页读取的书签、完整配置、保护设置及试构建输入。每轮三表读取前后必须稳定。跨轮仅允许位置时间前进，旧位置不要求集合键。
+
+- `check` 只模拟试构建，最终复查通过后返回 `CHECKED`。
+- `publish` 最多发出一次模拟主站更新请求。`UPDATE_REQUESTED` 不代表已上线。结果不明时保留原版本，不重试。
+- 缺少证据、配置不匹配或数据变化时停止。不要在日志或持久文件中保存书签、行内容或私有配置。
+
+使用 `node --test tests/deploy-*.test.mjs` 运行离线测试。固定历史回放仍按上文单独执行。

@@ -21,6 +21,12 @@ function safeConfig(c) {
     })
 }
 
+function matchesBuild(bundle,p,config) {
+  return hex(p.entryHash,64) && hex(p.workerHash,64) && equal(bundle,{
+    sha:p.target,kind:'portable',config,entryHash:p.entryHash,workerHash:p.workerHash
+  })
+}
+
 export function inspect(evidence) {
   try {
     const { registration:r, plan:p, live, bundle } = evidence
@@ -39,9 +45,7 @@ export function inspect(evidence) {
     if (!validAssets(p.assets) || !hex(r.directory,64) || live.directory !== r.directory
       || !equal(p.assets.filter(([path]) => path.startsWith('catalog/directory/')),
         [['catalog/directory/'+r.directory+'.json',r.directory]])) return blocked('DIRECTORY_MISMATCH')
-    if (!hex(p.entryHash,64) || !hex(p.workerHash,64) || !equal(bundle,{
-      sha:p.target,kind:'portable',config:r.config,entryHash:p.entryHash,workerHash:p.workerHash
-    })) return blocked('BUILD_MISMATCH')
+    if (!matchesBuild(bundle,p,r.config)) return blocked('BUILD_MISMATCH')
     return { status:'READY',rollbackVersion:r.version }
   } catch {
     return blocked('INCOMPLETE_EVIDENCE')
@@ -62,7 +66,7 @@ async function verifySite(plan,registration,publish,io) {
 // Consume the trusted plan() result and protected registration, never dispatch
 // parameters for bindings or entry paths. All external operations are injected.
 export async function preflight(planned,registered,mode,io) {
-  let attempted = false
+  let attemptedVersion
   try {
     if (planned.level === 'L0' && planned.status === 'SKIPPED') return {status:'SKIPPED'}
     const publish = mode === 'publish'
@@ -80,17 +84,17 @@ export async function preflight(planned,registered,mode,io) {
 
     const deploy = ['wrangler@'+wrangler,'deploy','--config','wrangler.json','--keep-vars','--message',plan.target]
     const trial = await io.wrangler([...deploy,'--dry-run'])
-    if (trial.ok !== true || trial.version !== wrangler || !equal(trial.bundle,await io.bundle()))
+    if (trial.ok !== true || trial.version !== wrangler || !matchesBuild(trial.bundle,plan,registration.config))
       return blocked('DRY_RUN_MISMATCH')
     if (!stableRecords(before,await readRecords(io,db))) return blocked('DATA_UNSTABLE')
     const final = await verifySite(plan,registration,publish,io)
     if (final.status !== 'READY') return final
     const {rollbackVersion} = initial
     if (!publish) return {status:'CHECKED',rollbackVersion}
-    attempted = true
+    attemptedVersion = rollbackVersion
     const response = await io.wrangler(deploy)
     return {status:response.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
   } catch {
-    return attempted ? {status:'UNCONFIRMED',rollbackVersion:registered.version} : blocked('PREFLIGHT_INCOMPLETE')
+    return attemptedVersion ? {status:'UNCONFIRMED',rollbackVersion:attemptedVersion} : blocked('PREFLIGHT_INCOMPLETE')
   }
 }

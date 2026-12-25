@@ -41,7 +41,7 @@ test('P02 missing or changed live evidence and unsafe configuration block', () =
     f => { f.live.config.preview_urls = true },
     f => { f.live.config.d1_databases[0].database_id = version },
     f => { f.live.config.services[0].service = 'other' },
-    f => { f.live.secrets.OWNER_EMAIL = 'plain_text' },
+    f => { f.live.secrets = {OWNER_EMAIL:'plain_text'} },
     f => { f.live.access = 'bypass' },
     f => { f.live.domain = 'other.invalid' },
     f => { f.live.account = 'b'.repeat(32) },
