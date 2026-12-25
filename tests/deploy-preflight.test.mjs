@@ -334,3 +334,19 @@ test('P05 compare final in-memory rows after the update and advise the owner on 
     if (issue === 'APPENDED') assert.match(result.advice,/保留新增/)
   }
 })
+
+test('P06 a failed final state read cannot report a stale version as current', async () => {
+  const s = publication(({io}) => {
+    const read = io.site
+    let count = 0
+    io.site = async () => {
+      const live = await read()
+      if (++count === 2) throw Error('private-marker')
+      return live
+    }
+  })
+  const result = await publishOnce(s)
+  assert.equal(result.status,'REVIEW')
+  assert.equal(result.currentVersion,null)
+  assert.equal(result.request.status,'UPDATE_REQUESTED')
+})
