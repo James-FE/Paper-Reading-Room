@@ -50,14 +50,26 @@ async function checkAccess(get,r) {
   }
 }
 
-// Only accept the single JSON page emitted by compile.mjs and served by worker/index.js.
-function checkCatalog(source,directory) {
+// Accept only the compiler's JSON literal or Wrangler's static template. Never execute source.
+export function checkCatalog(source,directory) {
   const lines = source.split(/\r?\n/)
-  const pages = lines.filter(line=>line.startsWith('const page = '))
-  const route = "  if(u.pathname==='/'||u.pathname==='/index.html')return new Response(page,"
-  requireEvidence(pages.length === 1 && pages[0].endsWith(';') && !source.includes('/*')
-    && lines.some(line=>line.startsWith(route)))
-  const html = JSON.parse(pages[0].slice('const page = '.length,-1))
+  const pages = lines.filter(line=>/^(const|var) page = /.test(line))
+  requireEvidence(pages.length === 1 && !source.replaceAll('/* @__PURE__ */','').includes('/*'))
+  const bundled = pages[0].startsWith('var page = `<!doctype html>')
+  const route = bundled ? '    if (u.pathname === "/" || u.pathname === "/index.html") return new Response(page,'
+    : "  if(u.pathname==='/'||u.pathname==='/index.html')return new Response(page,"
+  let html, end = lines.indexOf(pages[0])
+  if (bundled) {
+    const start = end
+    end = lines.indexOf('`;',start+1)
+    requireEvidence(end > start)
+    html = lines.slice(start,end).join('\n').slice('var page = `'.length)
+    requireEvidence(!/(^|[^\\])(?:\\\\)*(`|\$\{)/.test(html))
+  } else {
+    requireEvidence(pages[0].startsWith('const page = "') && pages[0].endsWith(';'))
+    html = JSON.parse(pages[0].slice('const page = '.length,-1))
+  }
+  requireEvidence(lines.slice(end+1).some(line=>line.startsWith(route)))
   const pointer = '/catalog/directory/'+directory+'.json'
   const paths = new Set(source.match(/\/catalog\/directory\/[a-f0-9]{64}\.json/g))
   const tag = '<meta name="catalog" content="'+pointer+'">'

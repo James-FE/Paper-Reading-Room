@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname,join,resolve } from 'node:path'
 import { isDeepStrictEqual as equal,stripVTControlCharacters } from 'node:util'
 import { safeConfig } from './preflight.mjs'
+import { checkCatalog } from './site-reader.mjs'
 import { wranglerVersion as version } from './toolchain.mjs'
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -70,8 +71,9 @@ export function localTrial(plan,{config,directory},packageDir) {
         if (modules.length !== 1 || !modules[0].isFile() || modules[0].name !== 'entry.js') throw Error()
         const bytes = readFileSync(join(cwd,'out',modules[0].name))
         node(['--check','--input-type=module'],bytes)
+        checkCatalog(bytes.toString(),directory)
         for (const part of ['OWNER_EMAIL','getIdentity','oai-authenticated-user-id','Access denied',
-          '/api/desk','/catalog/directory/'+directory+'.json']) if (!bytes.includes(part)) throw Error()
+          '/api/desk']) if (!bytes.includes(part)) throw Error()
         return {ok:true,version,bundle,outputHash:digest(bytes)}
       })
     }
