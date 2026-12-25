@@ -242,6 +242,24 @@ for (const [name,change] of [
   assert.equal((await run()).status,'BLOCKED')
 })
 
+test('production verifies the Wrangler multiline page without accepting ambiguous source',async t=>{
+  const {site,run} = productionFixture(t)
+  const html = JSON.parse(worker.split('\n').find(line=>line.startsWith('const page = ')).slice(13,-1))
+  const route = '    if (u.pathname === "/" || u.pathname === "/index.html") return new Response(page, {});'
+  const source = 'var page = `'+html.replaceAll('${','\\${')+'`;\nvar indexCache = /* @__PURE__ */ new Map();\n'+route
+  site.routes[contentPath] = source
+  assert.equal((await run()).status,'CHECKED')
+  for (const invalid of [
+    '/*\n'+source+'\n*/',source+'\n'+source,source.replace(route,'// '+route),
+    source.replace('<meta name="catalog"','${other}<meta name="catalog"'),
+    source.replace(/<meta name="catalog"[^>]+>/,'')+'\n// '+html.match(/<meta name="catalog"[^>]+>/)[0],
+    source.replace('meta[name=catalog]','meta[name=other]')
+  ]) {
+    site.routes[contentPath] = invalid
+    assert.equal((await run()).status,'BLOCKED')
+  }
+})
+
 test('production check composes site, D1, local trial and final reads with separate tokens',async t=>{
   const {run,data,site} = productionFixture(t)
   const result = await run()

@@ -31,6 +31,8 @@ test('Wrangler rejects publish, extra flags, version drift, changed source and i
   await rejects()
   cli(body+' {')
   await rejects()
+  cli(body.replace('meta[name=catalog]','meta[name=unused]'))
+  await rejects()
   cli(body)
   p.workerHash = '0'.repeat(64)
   await rejects()
