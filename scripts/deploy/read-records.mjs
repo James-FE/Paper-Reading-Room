@@ -40,15 +40,18 @@ export async function readRecords(io,db) {
   }
 }
 
-export function stableRecords(before,after) {
+export function recordStatus(before,after) {
   const {status} = compareRecords(before,after)
-  if (status === 'MATCH') return true
-  if (status !== 'TIMESTAMP_ONLY') return false
+  if (status !== 'TIMESTAMP_ONLY') return status
   // Worker upserts only accept a strictly newer stamp.
   for (const table of positions) {
     const key = row => JSON.stringify([row.owner,row.collection_id])
     const stamps = new Map(before[table].map(row => [key(row),row.stamp]))
-    if (after[table].some(row => row.stamp < stamps.get(key(row)))) return false
+    if (after[table].some(row => row.stamp < stamps.get(key(row)))) return 'POSITION_CHANGED'
   }
-  return true
+  return status
+}
+
+export function stableRecords(before,after) {
+  return ['MATCH','TIMESTAMP_ONLY'].includes(recordStatus(before,after))
 }
