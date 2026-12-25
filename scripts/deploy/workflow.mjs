@@ -38,7 +38,8 @@ export async function quality(env,get,fallback) {
     if (!Array.isArray(jobs) || jobs.length !== total_count) return 'BLOCKED'
     let missing = false
     for (const name of required) {
-      const matches = jobs.filter(j => called ? j.name.endsWith(' / '+name) : j.name === name)
+      const expected = called ? 'Fallback / '+name : name
+      const matches = jobs.filter(j => j.name === expected)
       if (!matches.length) { missing = true; continue }
       const [job] = matches
       if (matches.length !== 1 || job.run_id !== id || job.head_sha !== target
@@ -64,13 +65,17 @@ const dataLabels = new Map([['MATCH','一致'],['TIMESTAMP_ONLY','仅时间变�
 
 // Never interpolate free-form errors, advice, API responses or execution logs.
 export function summary(target,result) {
-  const {status,rollbackVersion,currentVersion,data,access} = result
+  const {status,rollbackVersion,currentVersion,data,access,started,ended} = result
   const [label,next] = outcomes.get(status) ?? outcomes.get('REVIEW')
   const checked = ['CHECKED','VERIFIED','FAILED'].includes(status)
   const unknown = '未验证'
+  const showTime = ['BLOCKED','FAILED','REVIEW'].includes(status)
+    && Number.isSafeInteger(started) && Number.isSafeInteger(ended)
+    && started >= 0 && started <= ended && Number.isFinite(new Date(ended).getTime())
   return [
     '### 离线模拟 · '+label,
     '目标 '+(sha(target) ? target : unknown),
+    ...(showTime ? ['时间窗 '+new Date(started).toISOString()+' → '+new Date(ended).toISOString()] : []),
     '原版本 '+(versionId(rollbackVersion) ? rollbackVersion : unknown)+' → 当前 '+(versionId(currentVersion) ? currentVersion : unknown),
     '流量 '+(checked ? '100%' : unknown)+'，绑定 '+(checked ? '一致' : unknown),
     '数据 '+(dataLabels.get(data) ?? (status === 'CHECKED' ? '发布前稳定' : unknown))+
