@@ -1,3 +1,5 @@
+import { versionId } from './plan.mjs'
+
 const repository = 'James-FE/Paper-Reading-Room'
 const required = ['Node 24 / ubuntu-latest','Node 24 / windows-latest','Chromium / browser E2E']
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
@@ -49,4 +51,30 @@ export async function quality(env,get,fallback) {
   }
 }
 
-export function summary() { return '' }
+const outcomes = new Map([
+  ['SKIPPED',['跳过','无需更新，保持原基线。']],
+  ['CHECKED',['检查通过','核对结果，未发送更新。']],
+  ['BLOCKED',['阻止','核对授权、版本范围和必需检查。']],
+  ['FAILED',['确认失败','核对原版本和请求结果，勿自动重试。']],
+  ['VERIFIED',['已部署','仅模拟成功，未执行真实上线。']],
+  ['REVIEW',['待核对','暂停使用和发布，核实活动版本与暴露风险，保留新增修订，由所有者决定是否回退。']]
+])
+const dataLabels = new Map([['MATCH','一致'],['TIMESTAMP_ONLY','仅时间变化'],['APPENDED','新增修订'],
+  ['HISTORY_CHANGED','历史异常'],['POSITION_CHANGED','位置异常'],['READ_FAILED','读取失败'],['UNVERIFIABLE','无法核验']])
+
+// Never interpolate free-form errors, advice, API responses or execution logs.
+export function summary(target,result) {
+  const {status,rollbackVersion,currentVersion,data,access} = result
+  const [label,next] = outcomes.get(status) ?? outcomes.get('REVIEW')
+  const checked = ['CHECKED','VERIFIED','FAILED'].includes(status)
+  const unknown = '未验证'
+  return [
+    '### 离线模拟 · '+label,
+    '目标 '+(sha(target) ? target : unknown),
+    '原版本 '+(versionId(rollbackVersion) ? rollbackVersion : unknown)+' → 当前 '+(versionId(currentVersion) ? currentVersion : unknown),
+    '流量 '+(checked ? '100%' : unknown)+'，绑定 '+(checked ? '一致' : unknown),
+    '数据 '+(dataLabels.get(data) ?? (status === 'CHECKED' ? '发布前稳定' : unknown))+
+      '，访问 '+(access === 'PROTECTED' ? '保护通过' : access === 'UNVERIFIED' ? '保护未确认' : unknown),
+    '真实环境未验证。下一步建议如下。'+next
+  ].join('\n\n')+'\n'
+}
