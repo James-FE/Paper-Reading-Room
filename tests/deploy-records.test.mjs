@@ -54,6 +54,9 @@ test('D01 compare unordered records and nested JSON objects without mutating eit
 })
 
 test('D02 detect old and latest overwrites with unchanged count and maximum revision', () => {
+  for (const [index,reason] of ['REVISION_CHANGED','LATEST_CHANGED','LATEST_CHANGED','LATEST_CHANGED'].entries()) {
+    assert.equal(compareEdit(s => change(s.desk_history[index],{note:'changed'})).reason, reason)
+  }
   for (const patch of [{note:''},{score:null},{why:''},{tag:'new'},{star:true},{read:false},{time:99}]) {
     for (const i of [0,1,2,3])
       assert.equal(compareEdit(s => change(s.desk_history[i],patch)).status, 'HISTORY_CHANGED')
@@ -122,6 +125,18 @@ test('D05 append above previous maximum only, original damage takes priority', (
   assert.equal(compareEdit(s => { append(s); change(s.desk_history[1],{note:''}) }).status, 'HISTORY_CHANGED')
   assert.equal(compareEdit(s => { append(s); change(s.desk_position[0],{read:false}) }).status, 'POSITION_CHANGED')
   assert.equal(compareEdit(s => { append(s); s.desk_position[0].stamp++ }).status, 'APPENDED')
+})
+
+test('D05 reject appended payloads outside the Worker record format', () => {
+  for (const patch of [{extra:true},{tag:[]},{note:'x'.repeat(100001)},{score:11},{time:-1}]) {
+    const result = compareEdit(s => {
+      const row = revision(9)
+      change(row,patch)
+      s.desk_history.push(row)
+      s.counts.desk_history++
+    })
+    assert.equal(result.status, 'UNVERIFIABLE')
+  }
 })
 
 test('D06 results and logs never expose private values, raw keys or exceptions', t => {
