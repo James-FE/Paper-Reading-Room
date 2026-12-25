@@ -58,7 +58,9 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
     const prepared = await run('plan')
     assert.equal(prepared.status,'CHECK')
     assert.match(prepared.pin,/^[a-f0-9]{64}$/)
-    const gate = {DEPLOY_PIN:prepared.pin,CI_GATE:'PASS'}
+    const gate = {DEPLOY_PIN:prepared.pin,CI_GATE:'PASS',CI_SHA:style}
+    assert.equal((await run('run',{...gate,CI_SHA:docs})).status,'BLOCKED')
+    assert.equal((await run('run',{...gate,CI_SHA:undefined})).status,'BLOCKED')
     assert.equal((await run('run',{...gate,CI_GATE:'BLOCKED'})).status,'BLOCKED')
     assert.equal((await run('run',{...gate,DEPLOY_PIN:'bad'})).status,'BLOCKED')
     assert.deepEqual(reads,[])

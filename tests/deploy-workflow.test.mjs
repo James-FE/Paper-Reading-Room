@@ -106,6 +106,10 @@ test('G03–G04 only control decisions and a validated pin enter job outputs', (
   assert.equal(ready.code,0)
   assert.equal(ready.output,'status=CHECK\npin='+pin+'\n')
   assert.equal(ready.report,'')
+  assert.equal(actionResult(target,{status:'PASS'}).output,'status=PASS\nsha='+target+'\n')
+  assert.equal(actionResult('bad',{status:'PASS'}).code,1)
+  for (const status of ['FAILED','REVIEW'])
+    assert.equal(actionResult(target,{status}).output,'status='+status+'\n')
   for (const status of ['BLOCKED','REVIEW','FAILED','SKIPPED','CHECKED','VERIFIED','UPDATE_REQUESTED','PASS','RUN_CI']) {
     const result = actionResult(target,{status,reason:'private-marker',pin:'bad\nextra=private-marker'})
     assert.equal(result.code,['BLOCKED','REVIEW','FAILED','UPDATE_REQUESTED'].includes(status) ? 1 : 0)
@@ -137,6 +141,7 @@ test('G02–G03 static workflow pins all checkouts, isolates CI and exposes no p
   assert.match(workflow,/needs\.prepare\.result == 'success'/)
   assert.match(workflow,/DEPLOY_PIN: \$\{\{ needs\.prepare\.outputs\.pin \}\}/)
   assert.match(workflow,/CI_GATE: .*steps\.confirm\.outputs\.status/)
+  assert.match(workflow,/CI_SHA: .*steps\.confirm\.outputs\.sha .*needs\.prepare\.outputs\.sha/)
   for (const stage of ['plan','ci','run']) assert.ok(workflow.includes('run: node scripts/deploy/dispatch.mjs '+stage))
   assert.equal((workflow.match(/ref: \$\{\{ github\.sha \}\}/g) ?? []).length,2)
   assert.equal((workflow.match(/persist-credentials: false/g) ?? []).length,2)
