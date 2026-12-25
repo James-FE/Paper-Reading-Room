@@ -1,3 +1,4 @@
+import {chooseEdition} from './choose.mjs'
 import { test as base, expect } from '@playwright/test'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
@@ -180,7 +181,12 @@ test('phone layout opens a paper, advances and returns to the list', async ({pag
 
 test('Workspace preview switches between KDD and the CogSci candidate set', async ({page})=>{
   await open(page)
-  await page.locator('#venues button').filter({hasText:'CogSci'}).click()
+  await expect(page.locator('.brand select')).toHaveCount(0)
+  await expect(page.locator('#openVenues')).toBeHidden()
+  await expect(page.locator('#collection')).toHaveText('KDD 2026')
+  await expect(page.locator('[data-edition="cogsci-2026"]')).toBeHidden()
+  await chooseEdition(page,'cogsci-2026')
+  await expect(page.locator('#collection')).toHaveText('CogSci 2026')
   await expect(page.locator('#paper')).toContainText('篇幅待核实')
   await expect(page.locator('#cycle')).toHaveAttribute('aria-label','官方日程')
   await expect(page.locator('.program')).toContainText('T.12.4')
@@ -201,11 +207,11 @@ test('Workspace preview switches between KDD and the CogSci candidate set', asyn
   const selected = await page.locator('#paper h1').innerText()
   await score(page,8).click()
   await synced(page)
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await page.locator('#teamBlock summary').click()
   await expect(page.locator('#cycleBlock')).toBeVisible()
   await expect(score(page,8)).toHaveAttribute('aria-pressed','false')
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await expect(page.locator('#paper h1')).toHaveText(selected)
   await expect(score(page,8)).toHaveAttribute('aria-pressed','true')
 })
@@ -215,7 +221,7 @@ test('CogSci directions, overlapping groups, program filters and cross-venue res
   const choose=k=>page.locator('[data-track="'+k+'"]').click()
   const expand=k=>page.locator('[data-branch="'+k+'"] summary').click()
   const count=n=>expect(page.locator('#count')).toHaveText(n+' 篇')
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await count(390)
   await expand('time')
   await count(390)
@@ -256,7 +262,7 @@ test('CogSci directions, overlapping groups, program filters and cross-venue res
   await page.locator('#cycle').selectOption('workshop')
   await count(3)
   await expect(page.locator('#paper')).toContainText('非长文')
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await expect(page.locator('#cycle')).toHaveAttribute('aria-label','录用批次')
   await expect(page.locator('#facets')).toBeEmpty()
   await expect(page.locator('#venueTrack option[value]:not([value=""])')).toHaveCount(5)
@@ -265,7 +271,7 @@ test('CogSci directions, overlapping groups, program filters and cross-venue res
 test('phone can choose a model subtopic and follow a related game topic',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await page.locator('#filter').click()
   await page.locator('[data-branch="llm"] summary').click()
   await page.locator('[data-track="social"]').click()
@@ -285,7 +291,7 @@ test('phone can choose a model subtopic and follow a related game topic',async({
 
 test('CogSci Chinese search opens matching bilingual papers and original evidence',async({page})=>{
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await page.locator('[data-lang="both"]').click()
   for(const [query,english] of [
     ['驾驶员对行人意图','TP-DID'],
@@ -308,7 +314,7 @@ test('CogSci Chinese search opens matching bilingual papers and original evidenc
 
 test('EEG is nested under time, with independent expansion, resume and clear',async({page})=>{
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   const time=page.locator('[data-branch="time"]')
   const eeg=time.locator('[data-track="biosignal"]')
   const count=n=>expect(page.locator('#count')).toHaveText(n+' 篇')
@@ -354,7 +360,7 @@ test('retired screening filter restores the saved paper without limiting the col
 
 test('CogSci counts show filtered hits and stable totals, then reset to totals',async({page})=>{
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   const parent=k=>page.locator('[data-branch="'+k+'"] summary .count')
   const row=k=>page.locator('[data-track="'+k+'"] .count')
   const caption=page.locator('.tracks .caption')
@@ -419,10 +425,10 @@ test('KDD lets readers follow a talk session, browse its posters and restore the
   await time.click()
   await page.locator('[data-track="tf"]').click()
   await expect(page.locator('#count')).toHaveText('6 篇')
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await expect(page.locator('#agenda')).toBeHidden()
   await expect(page.locator('#count')).toHaveText('390 篇')
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await expect(page.locator('#session')).toHaveValue('o11-75')
   await expect(page.locator('[data-track="tf"]')).toHaveAttribute('aria-pressed','true')
   await page.locator('#session').selectOption('')
@@ -466,7 +472,7 @@ test('phone can select a KDD slot and session, then open the paper and switch to
 
 test('CogSci opens the exact session in program order and restores the selected paper',async({page})=>{
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await page.locator('#q').fill('Co-Overcooked')
   await expect(page.locator('#count')).toHaveText('1 篇')
   await page.locator('#paper [data-program="T.12"]').click()
@@ -490,10 +496,10 @@ test('CogSci opens the exact session in program order and restores the selected 
   await page.locator('#paper [data-program="P2"]:not([data-theme])').click()
   await expect(page.locator('#count')).toHaveText('40 篇')
   await expect(page.locator('#cycle')).toHaveValue('')
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await expect(page.locator('#count')).toHaveText('1,407 篇')
   await expect(page.locator('#programSession')).toBeHidden()
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await expect(page.locator('#programSession')).toHaveValue('P2')
   await page.locator('#cycle').selectOption('unknown')
   await expect(page.locator('#programSession')).toBeHidden()
@@ -506,7 +512,7 @@ test('CogSci opens the exact session in program order and restores the selected 
 test('phone follows a CogSci flash talk to the matching numbered session',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await expect(page.locator('#count')).toHaveText('390 篇')
   await page.locator('#items .item').nth(1).click()
   await page.locator('#paper [data-program="FT.12"]').click()
@@ -608,14 +614,14 @@ test('team panel previews custom ranges, intersects filters and resumes per meet
   await page.locator('[data-branch="time"] summary').click()
   await page.locator('[data-track="time"]').click()
   await count(8)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await count(390)
   await expand()
   await expect(page.locator('#orgFields')).toBeHidden()
   await set('maxAuthors',3)
   await apply()
   await count(185)
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await count(8)
   await page.locator('#reset').click()
   await count('1,407')
@@ -664,7 +670,7 @@ test('tag drawer reuses names across meetings and deletes only from the selected
   await page.reload()
   await synced(page)
   await expect(row).toBeVisible()
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await drawer.click()
   await expect(row).toHaveCount(0)
   await add()
@@ -689,7 +695,7 @@ test('tag drawer reuses names across meetings and deletes only from the selected
   await page.reload()
   await synced(page)
   await expect(row).toHaveCount(0)
-  await page.locator('#collection').selectOption('kdd-2026')
+  await chooseEdition(page,'kdd-2026')
   await expect(row.locator('.count')).toHaveText('1')
   await expect(page.locator('#tags')).toHaveValue('复现候选，公开数据')
   await expect(page.locator('#items .active .listTags')).toContainText('复现候选')
@@ -697,7 +703,7 @@ test('tag drawer reuses names across meetings and deletes only from the selected
 test('phone can tag a CogSci paper and clear a tag filter with drawer closed',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await open(page)
-  await page.locator('#collection').selectOption('cogsci-2026')
+  await chooseEdition(page,'cogsci-2026')
   await page.locator('#filter').click()
   await page.locator('#tagsbox summary').click()
   await page.locator('#tagEdit').click()

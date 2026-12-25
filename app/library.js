@@ -124,7 +124,6 @@ async function initLibrary(){
  for(const c of manifest){
   const id=c.collectionId;
   collections.set(id,c);c.ids=new Set();
-  $('collection').add(new Option(titleOf(c),id))
  }
  const initial=collections.get(readCache('activeSet'))||collections.get(legacy);
  await ensureCollection(initial);
@@ -148,13 +147,51 @@ async function initLibrary(){
   if(!byId.has(id)&&M[id])rememberUnknown(id,M[id],meta)
  }
  activate(initial.collectionId);
- $('collection').onchange=()=>switchCollection($('collection').value)
 }
 function readCache(k){try{return JSON.parse(localStorage.getItem(prefix+k))}catch{return null}}
 function rememberUnknown(id,m,meta={}){
  if(!byId.has(id))byId.set(id,{d:id,t:meta.title||id,z:meta.title||id,doi:meta.doi??null,collections:meta.collections||[],unresolved:true});
  M[id]=m;
  return store('unresolved',[...byId.values()].filter(p=>p.unresolved).map(p=>({paperId:p.d,title:p.t,doi:p.doi,collections:p.collections})))
+}
+function renderVenues(){
+ const title=titleOf(activeSet)
+ $('collection').textContent=$('openVenues').textContent=title
+ $('openVenues').setAttribute('aria-label',title+'，切换会议与年份')
+ const groups=new Map()
+ for(const c of manifest){
+  if(!groups.has(c.venue))groups.set(c.venue,[])
+  groups.get(c.venue).push(c)
+ }
+ $('venues').replaceChildren()
+ for(const [name,editions] of groups){
+  const group=document.createElement('details'),summary=document.createElement('summary'),years=document.createElement('div')
+  group.open=name===activeSet.venue
+  group.classList.toggle('current',group.open)
+  summary.textContent=name
+  years.className='years'
+  for(const c of editions.sort((a,b)=>b.year-a.year)){
+   const button=document.createElement('button'),count=document.createElement('span')
+   button.textContent=c.year
+   button.dataset.edition=c.collectionId
+   count.className='count'
+   count.textContent=num(c.count)
+   button.append(count)
+   button.setAttribute('aria-label',titleOf(c)+'，'+num(c.count)+' 篇')
+   if(c.collectionId===activeSet.collectionId){
+    button.className='on'
+    button.setAttribute('aria-current','true')
+   }
+   button.onclick=()=>switchCollection(c.collectionId)
+   years.append(button)
+  }
+  const count=document.createElement('span')
+  count.className='count'
+  count.textContent=editions.length+' 届'
+  summary.append(count)
+  group.append(summary,years)
+  $('venues').append(group)
+ }
 }
 function activate(id){
  if(activeSet&&activeSet.collectionId!==id){
@@ -171,21 +208,9 @@ function activate(id){
  // Build reader filters from actual subjects. Legacy screening codes remain source metadata.
  const directions=activeSet.subgroups&&new Set(papers.flatMap(p=>p.facets));
  track=directions?Object.fromEntries(Object.entries(activeSet.tracks).filter(([k])=>directions.has(k))):activeSet.tracks||{};
- $('collection').value=activeSet.collectionId;
  const provisional=activeSet.collectionId==='cogsci-2026';
  $('order').options[0].textContent=provisional?'推荐顺序':'官网顺序';
- $('venues').replaceChildren(...manifest.map(c=>{
-  const button=document.createElement('button'),count=document.createElement('span');
-  button.textContent=titleOf(c);
-  count.textContent=num(c.count);
-  count.className='count';
-  button.append(count);
-  button.classList.toggle('on',id===c.collectionId);
-  button.setAttribute('aria-pressed',String(id===c.collectionId));
-  button.onclick=()=>switchCollection(c.collectionId);
-  return button
- }));
- $('venues').parentElement.hidden=manifest.length<2;
+ renderVenues();
  document.title=titleOf(activeSet)+' · 论文阅览室';
  $('tracks').parentElement.hidden=!Object.keys(track).length;
  const cycles=Object.entries(activeSet.cycles||{});
@@ -213,18 +238,18 @@ function activate(id){
  initProgram(activeSet)
 }
 async function switchCollection(id){
- if(id===activeSet.collectionId||$('collection').disabled)return;
+ if(id===activeSet.collectionId)return closeRail();
+ if($('openVenues').disabled)return;
  note(false);closeRail();interaction=true;
- $('collection').disabled=true;
+ $('openVenues').disabled=true;
  const frame=document.querySelector('.frame');
  frame.inert=true;
  try{
   $('cloudText').textContent='加载论文…';
   await prepareResume(collections.get(id),positions[id])
  }catch{
-  $('collection').value=activeSet.collectionId;
   say('无法加载该届，请检查网络或重新登录');return
- }finally{frame.inert=false;$('collection').disabled=false;paint()}
+ }finally{frame.inert=false;$('openVenues').disabled=false;paint()}
  const target=positions[id];
  restoring=true;
  try{activate(id);clearAll();if(target)restorePosition(target)}finally{restoring=false}

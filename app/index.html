@@ -13,11 +13,21 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 @media(max-width:800px){header{gap:4px;padding:4px 10px 8px}.toptools{gap:4px}.toptools .btn{padding:5px;min-height:30px}.brand{font-size:16px;gap:6px}.brand svg{width:26px;height:26px}.langs button{font-size:13px;padding:4px 7px}.search{max-width:none}.scoreline{display:block;position:relative;padding:9px 0 0}.scoreline #unscore{position:absolute;right:3px;top:9px}.score{margin:5px auto 0;max-width:none;gap:4px}.note .heading{min-height:45px}.note .heading button:first-child{font-size:14px}.note.open{max-height:68%}.summary{padding:14px}.summary h3{flex-wrap:wrap}.actions{gap:5px}#collapseQA{margin:0}.statrow{font-size:13px;gap:4px;padding:10px 1px}.statmodal{padding:16px}.tiles div{padding:8px;font-size:12px}.statmodal .tiles{gap:6px}.tiles b{font-size:20px}}
 @media(max-width:370px){.brand{font-size:14px}.toptools .btn{padding:4px}.langs button{padding:4px 5px}.brand svg{width:23px;height:23px}.score button{height:28px}}
 /* CLOUD_STYLE */
-#collection{font:inherit;color:inherit;border:0;background:transparent;max-width:32vw;cursor:pointer}#cycleBlock[hidden],.tracks[hidden]{display:none}.games{--color:#126957;--wash:#ddf6ec}
-#collection{appearance:none;padding:4px 23px 4px 0;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10' viewBox='0 0 14 10'%3E%3Cpath d='M2 3l5 5 5-5' fill='none' stroke='%235b49cd' stroke-linecap='round' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 4px center}
-#venues button{display:flex;align-items:center;width:100%;padding:9px 10px;font-size:14px;font-weight:600;border-radius:8px}
-#venues .count{margin-left:auto}#venues button.on{background:#eeebff;color:#5141b8}
-@media(max-width:540px){#collection{max-width:48vw;font-size:16px}}
+#cycleBlock[hidden],.tracks[hidden]{display:none}.games{--color:#126957;--wash:#ddf6ec}
+#collection,#openVenues{font:inherit;letter-spacing:inherit;max-width:32vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#openVenues{display:none;padding:5px 0}
+#openVenues:after,#venues summary:after{content:'';display:inline-block;width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(-45deg);margin:0 3px;color:#716994}
+#openVenues:after{transform:rotate(45deg);margin:0 4px 4px 9px}
+#venues summary{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;padding:8px 10px;cursor:pointer;border-radius:8px;list-style:none;overflow-wrap:anywhere}
+#venues summary::-webkit-details-marker{display:none}
+#venues details[open] summary:after{transform:rotate(45deg);margin-bottom:4px}
+#venues summary:hover{background:#eff0f8}
+#venues .current summary{color:#5141b8}
+#venues .count{margin-left:auto;font-size:13px;font-weight:500}
+#venues .years{margin:0 0 4px 14px;padding-left:8px;border-left:1px solid #d9dce9}
+#venues button{font-size:14px;padding:6px 10px;min-height:34px}
+#venues button.on{background:#ebe8ff;color:#5141b8}
+@media(max-width:1060px){#collection{display:none}#openVenues{display:block;max-width:47vw}}
 #facets:empty{display:none}
 #facets,.subjects,.program{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #facets{background:#fafaff;padding:12px 14px;border-bottom:1px solid var(--line);max-height:28vh;overflow:auto;flex-shrink:0}
@@ -129,7 +139,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 </style></head>
 <body>
 <header>
-<div class="brand flex"><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#5b49cd"/><path d="M8 10.7q6-1 10.8 3.2v17Q14 27 8 28Z" fill="#fff"/><path d="M21 14l8-6v17l-8 5.8Z" fill="#c4baff"/><path d="M31 12l2-.4V28l-8 1.5 6-4Z" fill="#fff"/></svg><select id="collection" aria-label="会议与年份"></select><span>论文阅览室</span></div>
+<div class="brand flex"><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#5b49cd"/><path d="M8 10.7q6-1 10.8 3.2v17Q14 27 8 28Z" fill="#fff"/><path d="M21 14l8-6v17l-8 5.8Z" fill="#c4baff"/><path d="M31 12l2-.4V28l-8 1.5 6-4Z" fill="#fff"/></svg><strong id="collection"></strong><button id="openVenues" aria-controls="rail" title="切换会议与年份"></button><span>论文阅览室</span></div>
 <div class="flex search"><i data-i="search"></i><label class="sel"><select id="scope" aria-label="搜索范围"><option value="all">全部</option><option value="t">标题</option><option value="b">摘要</option><option value="a">作者</option><option value="note">笔记</option></select></label><input id="q" aria-label="搜索论文" placeholder="搜索标题、摘要、作者或笔记…" autocomplete="off"><button id="clear" class="icon" aria-label="清空搜索" hidden data-i="close"></button><kbd id="slash">/</kbd></div>
 <div class="push flex toptools"><div class="langs"><button data-lang="zh">中文</button><button data-lang="en">EN</button><button data-lang="both">对照</button></div><button class="btn" id="stat" title="兴趣分布" aria-label="兴趣分布"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V9"/></svg><span>兴趣分布</span></button><button id="cloud" class="btn" title="云端同步" aria-label="云端同步" data-tone="busy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19H6a5 5 0 0 1-.9-9.9 7 7 0 0 1 13.5.2A5 5 0 0 1 18 19h-1"/><path d="m9 15 2.3 2.3 4.2-4.6"/></svg><span id="cloudText" aria-live="polite">连接中</span></button><button id="keys" class="icon" title="快捷键" aria-label="快捷键" data-i="keys"></button><button id="backup" class="btn" aria-label="导出与备份"><i data-i="down"></i><span>导出与备份</span></button></div>
 </header>
@@ -389,6 +399,12 @@ $('items').onclick=e=>{if(e.target.closest('[data-reset]'))return clearAll();con
 $('items').onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('[data-pos]'))pick(+e.target.dataset.pos,true)};
 $('back').onclick=()=>{document.body.classList.remove('reading');$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})};
 $('order').onchange=()=>{if($('order').value==='rnd')randomOrder(Math.floor(Math.random()*4294967296));refresh();position(current)};
+$('openVenues').onclick=()=>{
+ $('rail').classList.add('show');
+ $('rail').scrollTop=0;
+ const group=$('venues').querySelector('.current');
+ if(group){group.open=true;group.querySelector('summary').focus()}
+};
 $('filter').onclick=()=>$('rail').classList.add('show');$('hide').onclick=$('shade').onclick=closeRail;
 $('slot').onchange=()=>{setSessions();refresh();if($('session').disabled)closeRail()};
 $('session').onchange=()=>{

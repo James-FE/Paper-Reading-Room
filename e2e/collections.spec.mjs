@@ -1,3 +1,4 @@
+import {chooseEdition} from './choose.mjs'
 import { test,expect } from '@playwright/test'
 import {fork} from 'node:child_process'
 import {once} from 'node:events'
@@ -8,7 +9,7 @@ const start=async(seed=false)=>{
  return {url:'http://127.0.0.1:'+port,stop:()=>proc.kill()}
 }
 const sync=p=>expect(p.locator('#cloudText')).toHaveText('已同步')
-const choose=async(p,id)=>{await p.locator('#collection').selectOption(id);await sync(p)}
+const choose=async(p,id)=>{await chooseEdition(p,id);await sync(p)}
 const restore=async(p,obj)=>{
  await p.locator('#backup').click()
  await p.locator('#file').setInputFiles({name:'public-test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))})
@@ -28,6 +29,8 @@ test('80 out-of-view rows, shared ID, same titles, per-set resume, global and sc
  const a=await start(true),b=await start()
  try{
   await page.goto(a.url);await sync(page)
+  await expect(page.locator('#venues .current button')).toHaveText(['20261,407','20252'])
+  await expect(page.locator('#venues .current summary')).toContainText('2 届')
   await expect(page.locator('#memo')).toHaveValue('sample 80')
   await page.locator('#q').fill('10.1145/3770855.3817611');await sync(page)
   await choose(page,'fixture-2026')
@@ -50,7 +53,7 @@ test('80 out-of-view rows, shared ID, same titles, per-set resume, global and sc
   const second=await browser.newPage()
   try{
    await second.goto(a.url);await sync(second)
-   await expect(second.locator('#collection')).toHaveValue('kdd-2025')
+   await expect(second.locator('#collection')).toHaveText('KDD 2025')
    await expect(second.locator('#memo')).toHaveValue('sample 0')
    await choose(second,'fixture-2026')
    await expect(second.locator('#memo')).toHaveValue('sample 1')
