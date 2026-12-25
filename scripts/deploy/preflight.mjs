@@ -11,7 +11,7 @@ const name = s => typeof s === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(s)
 
 // Accept only the existing private configuration shape. No extra build hooks,
 // routes, static uploads or triggers are permitted on the main Worker.
-function safeConfig(c) {
+export function safeConfig(c) {
   const db = c.d1_databases[0], service = c.services[0]
   return name(c.name) && name(db.database_name) && versionId(db.database_id)
     && name(service.service) && service.service !== c.name && /^\d{4}-\d{2}-\d{2}$/.test(c.compatibility_date)

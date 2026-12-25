@@ -1,1 +1,103 @@
-export async function readSite() { throw Error('SITE_UNVERIFIED') }
+import { createHash } from 'node:crypto'
+import { isDeepStrictEqual as equal } from 'node:util'
+import { getCloudflare } from './cloudflare.mjs'
+import { versionId } from './plan.mjs'
+import { safeConfig } from './preflight.mjs'
+
+function requireEvidence(ok) {
+  if (!ok) throw Error()
+}
+
+// No partial inventories. A larger account needs separately reviewed pagination.
+async function list(get,path) {
+  const {result,result_info:info} = await get(path)
+  requireEvidence(Array.isArray(result) && info.page === 1 && info.count === result.length
+    && info.total_count === result.length && info.total_pages <= 1)
+  return result
+}
+
+async function checkAccess(get,r) {
+  const apps = await list(get,'/access/apps')
+  const app = apps.find(a=>a.id === r.accessApp)
+  requireEvidence(app.type === 'self_hosted' && app.domain === r.domain && versionId(app.id))
+  for (const a of apps) {
+    const targets = a.destinations?.length ? a.destinations : (a.self_hosted_domains ?? [a.domain]).map(uri=>({uri}))
+    if (a.id === app.id) {
+      requireEvidence(targets.length === 1 && targets[0].uri === r.domain
+        && (!a.destinations?.length || targets[0].type === 'public') && !targets[0].overrides?.length)
+    } else {
+      requireEvidence(targets.length && targets.every(t=>typeof t.uri === 'string'
+        && !t.uri.includes('*') && t.uri.split('/')[0].toLowerCase() !== r.domain))
+    }
+  }
+  const policies = await list(get,'/access/apps/'+app.id+'/policies')
+  const [policy] = policies
+  const email = policy.include[0].email.email
+  requireEvidence(policies.length === 1 && policy.decision === 'allow' && typeof email === 'string'
+    && equal(policy.include,[{email:{email}}]) && equal(policy.exclude,[]) && equal(policy.require,[])
+    && createHash('sha256').update(email.trim().toLowerCase()).digest('hex') === r.ownerHash)
+}
+
+async function active(get,base,version) {
+  const {result:{deployments}} = await get(base+'/deployments')
+  const latest = deployments[0]
+  requireEvidence(Array.isArray(deployments) && versionId(version) && latest.strategy === 'percentage'
+    && equal(latest.versions,[{percentage:100,version_id:version}]))
+}
+
+async function worker(get,name,id,enabled,date) {
+  const base = '/workers/scripts/'+name
+  await active(get,base,id)
+  const {result} = await get(base+'/versions/'+id)
+  const {script_runtime:runtime,bindings} = result.resources
+  const {result:hosts} = await get(base+'/subdomain')
+  const {result:timers} = await get(base+'/schedules')
+  requireEvidence(result.id === id && runtime.compatibility_date === date && !runtime.compatibility_flags?.length
+    && Array.isArray(bindings) && hosts.enabled === enabled && hosts.previews_enabled === false
+    && equal(timers.schedules,[]))
+  return bindings
+}
+
+export async function readSite(r,token,request = fetch) {
+  try {
+    const {config,account,version,catalogVersion} = r
+    requireEvidence(/^[a-f0-9]{32}$/.test(account) && safeConfig(config))
+    const root = '/accounts/'+account
+    const api = (path,content) => getCloudflare(path,token,request,content)
+    const get = (path,content) => api(root+path,content)
+    const catalog = config.services[0].service
+    const bindings = await worker(get,config.name,version,true,config.compatibility_date)
+    const assets = await worker(get,catalog,catalogVersion,false,config.compatibility_date)
+    const db = bindings.find(b=>b.name === 'DB'), service = bindings.find(b=>b.name === 'ASSETS')
+    const secret = bindings.find(b=>b.name === 'OWNER_EMAIL')
+    const database = config.d1_databases[0].database_id
+    requireEvidence(bindings.length === 3 && db.type === 'd1' && (db.database_id ?? db.id) === database
+      && (db.id === undefined || db.id === database) && service.type === 'service' && service.service === catalog
+      && (!service.environment || service.environment === 'production') && !service.entrypoint
+      && secret.type === 'secret_text' && equal(assets,[{type:'assets',name:'FILES'}]))
+    const {result:{subdomain}} = await get('/workers/subdomain')
+    const domain = config.name+'.'+subdomain+'.workers.dev'
+    requireEvidence(typeof subdomain === 'string' && domain === r.domain)
+    const names = [config.name,catalog]
+    const domains = await list(get,'/workers/domains')
+    requireEvidence(domains.every(d=>typeof d.service === 'string' && !names.includes(d.service)))
+    const zones = await list(api,'/zones?account.id='+account)
+    requireEvidence(equal(zones.map(z=>z.id).sort(),[...r.zones].sort()))
+    for (const zone of zones) {
+      requireEvidence(zone.account.id === account && /^[a-f0-9]{32}$/.test(zone.id))
+      const {result} = await api('/zones/'+zone.id+'/workers/routes')
+      requireEvidence(Array.isArray(result) && result.every(route=>!names.includes(route.script)))
+    }
+    await checkAccess(get,r)
+    const base = '/workers/scripts/'+config.name
+    const source = await get(base+'/content/v2',true)
+    const paths = new Set(source.match(/\/catalog\/directory\/[a-f0-9]{64}\.json/g))
+    requireEvidence(paths.size === 1 && paths.has('/catalog/directory/'+r.directory+'.json'))
+    await active(get,'/workers/scripts/'+catalog,catalogVersion)
+    await active(get,base,version)
+    return {account,domain,config,traffic:[{version,percent:100}],secrets:{OWNER_EMAIL:secret.type},
+      directory:r.directory,access:'owner-only',catalogPrivate:true,triggersUnchanged:true,protectionsUnchanged:true}
+  } catch {
+    throw Error('SITE_UNVERIFIED')
+  }
+}
