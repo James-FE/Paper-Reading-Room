@@ -272,7 +272,7 @@ test('P06 check actual traffic after success, failure, timeout or interruption w
 
 test('P04/P06 unknown, split, unrelated, changed or drifting deployments cannot pass', async () => {
   for (const mutate of [
-    s => { s.io.site = () => { throw Error('private-marker') } },
+    s => { s.io.site = () => { s.calls.push('site'); throw Error('private-marker') } },
     s => { s.live.traffic = [{version:'private-marker',percent:100}] },
     s => { s.live.traffic = [{version:next,percent:99},{version,percent:1}] },
     s => { s.live.main = stable }, s => { s.live.release.sha = stable },

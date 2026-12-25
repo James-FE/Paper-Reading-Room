@@ -1,5 +1,7 @@
 import { validAssets } from './classify.mjs'
 import { readRecords, recordStatus } from './read-records.mjs'
+import { versionId } from './plan.mjs'
+import { wranglerVersion } from './toolchain.mjs'
 
 function protectedResponse(response, registration) {
   const {status,body,location,redirected} = response
@@ -36,5 +38,60 @@ export async function verifyData(baseline,io,db) {
     return recordStatus(baseline,await readRecords(io,db))
   } catch {
     return 'READ_FAILED'
+  }
+}
+
+const pause = '立即暂停使用、编辑和后续发布，核对活动版本、绑定及数据，优先处置暴露风险。保留新增修订，由所有者决定是否回退应用，随后复核流量、鉴权和数据。应用回退不会恢复数据库。'
+
+function activeVersion(live) {
+  const traffic = live?.traffic
+  if (!Array.isArray(traffic) || traffic.length !== 1 || traffic[0]?.percent !== 100) return null
+  return versionId(traffic[0].version) ? traffic[0].version : null
+}
+
+function matchesRelease(release,active,plan,previous) {
+  return release?.version === active && release.previous === previous && release.sha === plan.target
+    && release.workerHash === plan.workerHash && release.entryHash === plan.entryHash
+}
+
+// No retry path. Only fixed conclusions, timestamps and validated version IDs
+// leave this scope. A command error may still have changed live traffic.
+export async function updateOnce({plan,registration,baseline,db,deploy,checkSite},io) {
+  const rollbackVersion = registration.version
+  const report = {rollbackVersion,started:Date.now(),currentVersion:null,access:'NOT_RUN',data:'NOT_RUN'}
+  const finish = (status,reason) => ({...report,status,reason,ended:Date.now(),
+    advice:status === 'VERIFIED' ? '核对结果并保留原版本记录。' : pause})
+  let response
+  try {
+    response = await io.wrangler(deploy)
+  } catch {
+    // Resolve the outcome through the independent site read below.
+  }
+  try {
+    const live = await io.site()
+    report.request = {status:response?.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
+    const active = activeVersion(live)
+    report.currentVersion = active
+    if (!active) return finish('REVIEW','TRAFFIC_UNKNOWN')
+    const site = checkSite(live,active)
+    if (site.status !== 'READY') return finish('REVIEW',site.reason)
+    if (active === rollbackVersion) return finish('FAILED','ORIGINAL_ACTIVE')
+    if (!matchesRelease(live.release,active,plan,rollbackVersion)
+      || response?.versionId !== undefined && response.versionId !== active)
+      return finish('REVIEW','UNEXPECTED_RELEASE')
+
+    report.access = await verifyAccess(plan,registration,io)
+    report.data = await verifyData(baseline,io,db)
+    const final = await io.site()
+    report.currentVersion = activeVersion(final)
+    if (report.currentVersion !== active || checkSite(final,active).status !== 'READY'
+      || !matchesRelease(final.release,active,plan,rollbackVersion)) return finish('REVIEW','SITE_DRIFT')
+    if (response?.version !== undefined && response.version !== wranglerVersion)
+      return finish('REVIEW','TOOL_MISMATCH')
+    if (report.access !== 'PROTECTED') return finish('REVIEW','ACCESS_UNVERIFIED')
+    if (!['MATCH','TIMESTAMP_ONLY'].includes(report.data)) return finish('REVIEW',report.data)
+    return finish('VERIFIED','TARGET_ACTIVE')
+  } catch {
+    return finish('REVIEW','STATE_UNKNOWN')
   }
 }

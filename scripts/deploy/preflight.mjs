@@ -3,6 +3,7 @@ import { validAssets } from './classify.mjs'
 import { versionId } from './plan.mjs'
 import { readRecords,stableRecords } from './read-records.mjs'
 import { wranglerVersion as wrangler } from './toolchain.mjs'
+import { updateOnce } from './verify-update.mjs'
 
 const blocked = reason => ({ status:'BLOCKED',reason })
 const hex = (s,n) => typeof s === 'string' && s.length === n && /^[a-f0-9]+$/.test(s)
@@ -29,6 +30,10 @@ function matchesBuild(bundle,p,config) {
 }
 
 export function inspect(evidence) {
+  return inspectVersion(evidence,evidence?.registration?.version)
+}
+
+function inspectVersion(evidence,active) {
   try {
     const { registration:r, plan:p, live, bundle } = evidence
     const review = r.review
@@ -36,7 +41,7 @@ export function inspect(evidence) {
       || !hex(p.target,40) || p.status !== 'CHECK' || p.level !== 'L1'
       || !hex(p.comparisonBase,40) || p.comparisonBase !== (review ? review.to : r.stable)
       || review !== undefined && (review.approved !== true || review.version !== r.version || review.from !== r.stable)
-      || live.main !== p.target || !equal(live.traffic,[{version:r.version,percent:100}]))
+      || live.main !== p.target || !equal(live.traffic,[{version:active,percent:100}]))
       return blocked('BASELINE_MISMATCH')
     if (!hex(r.account,32) || live.account !== r.account || typeof r.domain !== 'string'
       || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(r.domain) || live.domain !== r.domain
@@ -68,7 +73,6 @@ async function checkInputs(plan,registration,publish,io) {
 // Consume the trusted plan() result and protected registration, never dispatch
 // parameters for bindings or entry paths. All external operations are injected.
 export async function preflight(planned,registered,mode,io) {
-  let attemptedVersion
   try {
     if (planned.level === 'L0' && planned.status === 'SKIPPED') return {status:'SKIPPED'}
     const publish = mode === 'publish'
@@ -98,10 +102,9 @@ export async function preflight(planned,registered,mode,io) {
     if (final.status !== 'READY') return final
     const {rollbackVersion} = initial
     if (!publish) return {status:'CHECKED',rollbackVersion}
-    attemptedVersion = rollbackVersion
-    const response = await io.wrangler(deploy)
-    return {status:response.ok === true ? 'UPDATE_REQUESTED' : 'UNCONFIRMED',rollbackVersion}
+    const checkSite = (live,active) => inspectVersion({plan,registration,live,bundle:ready.bundle},active)
+    return updateOnce({plan,registration,baseline,db,deploy,checkSite},io)
   } catch {
-    return attemptedVersion ? {status:'UNCONFIRMED',rollbackVersion:attemptedVersion} : blocked('PREFLIGHT_INCOMPLETE')
+    return blocked('PREFLIGHT_INCOMPLETE')
   }
 }
