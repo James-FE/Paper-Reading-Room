@@ -7,20 +7,20 @@ import { fileURLToPath } from 'node:url'
 import { blocked, classify, skip, sourceRisk } from './classify.mjs'
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
-const tools = ['scripts/build-local.mjs','scripts/compile.mjs','scripts/catalog/load.mjs','app/bucket.js']
+const trusted = ['scripts/build-local.mjs','scripts/compile.mjs','scripts/catalog/load.mjs','app/bucket.js','cloudflare/entry.mjs']
 
 function build(git, sha) {
   const cwd = mkdtempSync(join(tmpdir(), 'room-build-'))
   try {
     // Materialize regular build inputs only. Never run a checkout's hooks or changed compiler.
     const files = git('ls-tree','-rz',sha,'--','app','catalog','worker','drizzle',
-      '.openai/hosting.json','cloudflare/entry.mjs',...tools).toString().split('\0').filter(Boolean)
+      '.openai/hosting.json',...trusted).toString().split('\0').filter(Boolean)
     for (const file of files) {
       const match = /^100644 blob ([a-f0-9]{40})\t([\w.-]+(?:\/[\w.-]+)*)$/.exec(file)
       if (!match || match[2].split('/').some(p => p === '.' || p === '..')) throw Error()
       const [,oid,path] = match
       const data = git('cat-file','blob',oid)
-      if (tools.includes(path) && !data.equals(readFileSync(new URL('../../'+path,import.meta.url)))) throw Error()
+      if (trusted.includes(path) && (!data.length || !data.equals(readFileSync(new URL('../../'+path,import.meta.url))))) throw Error()
       const dest = join(cwd,path)
       mkdirSync(dirname(dest), { recursive:true })
       writeFileSync(dest,data,{flag:'wx'})
