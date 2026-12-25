@@ -1,12 +1,19 @@
-# 以后迁往个人 Cloudflare 账号
+# Cloudflare 个人部署与升级
 
-[回到首页](../README.md) · [数据库结构与备份边界](DATABASE.md)
+[回到首页](../README.md) · [项目交接](../HANDOFF.md) · [数据库结构与备份边界](DATABASE.md)
 
-这份指南适用于 Windows PowerShell、单人阅读、多个设备。现在只保留代码无需运行任何云端命令。从第 2 节开始会创建远程资源，请在决定迁移后再操作。GitHub 登录 Cloudflare 只解决控制台登录。个人 D1、Worker 和阅读者身份需要另行配置。旧站仍可独立使用，新站会有自己的网址。
+## 先判断是更新还是新建
 
-## 多会议分支升级注意事项
+**已有多会议站点**　2026-12-25 正式站已完成 0001 迁移。常规更新不要重建 Worker、D1 或 Access，不要运行任何已应用的建表脚本。下方第 1–5 节是新建或迁移说明。
 
-已有 v1 库先停止写入，保留完整 D1 快照并在隔离副本执行 0001，核对历史、位置、六个标注字段和回退。获准升级后，仅对未执行过 0001 的 v1 库应用下方第二条 SQL 命令。原版 v1 只需 0000。将 /catalog/ 路径纳入整站 Access 保护，验收时测试未登录拒绝、跨集续读和全库备份。回退前再次备份，保留新表，勿用旧客户端导出覆盖全库文件。
+1. 先核对已授权的目标账号、现有 Worker、已部署版本和流量。记录域名、Access 范围、预览开关、兼容日期、绑定及变量名。保留原有私有配置。核对 `DB` 指向同一个库，`OWNER_EMAIL` 保持加密。不要用模板覆盖本机配置。
+2. 各设备同步完成后暂停编辑。按第 5 节导出完整 SQL，在隔离副本试恢复。先查 `sqlite_master` 和表结构。当前库应有 `desk_history`、`desk_position` 和 `desk_collection_position`。遇到缺表、同名异构或异常数据先核查迁移历史。
+3. 对照 [交接验收清单](../HANDOFF.md#更新与验收) 构建和试运行。若已获本次部署授权且所有绑定与设置一致，可用 `npx.cmd wrangler@4 deploy --keep-vars` 更新原 Worker。`--keep-vars` 用于保留已有变量，其他配置仍需逐项核对。部署入口必须为 `cloudflare/entry.mjs`。
+4. 复查生产流量、Access、原有数据和两届功能。回退代码与恢复数据库分开进行。
+
+**从 v1 升级**　只在确认两张旧表健康、0001 尚未应用、整库备份已验证且在副本演练成功后，执行第 2 节中仅涉及 `0001_collection_position.sql` 的命令。保留旧表。Access 需覆盖首页、`/api/desk` 和 `/catalog/`。
+
+**全新部署或换账号**　从下方第 1 节开始。命令示例适用于 Windows PowerShell 和 Node.js 24。控制台登录与阅览室访问授权分开配置。
 
 ## 1. 先准备一份可恢复的私有备份
 
@@ -51,7 +58,7 @@ npx.cmd wrangler@4 d1 execute kdd2026-desk --remote --file=drizzle/0001_collecti
 npx.cmd wrangler@4 d1 execute kdd2026-desk --remote --command="SELECT name FROM sqlite_master WHERE type='table'"
 ```
 
-确认返回 desk_history 和 desk_position。所有带 --remote 的命令都直接访问远程数据库。
+确认返回 desk_history、desk_position 和 desk_collection_position。所有带 --remote 的命令都直接访问远程数据库。
 
 ## 3. 部署并限制为本人访问
 
@@ -60,7 +67,7 @@ npm.cmd run check
 npx.cmd wrangler@4 deploy --dry-run
 ```
 
-检查构建成功、入口、绑定、压缩大小和当前套餐限制。任何一步报错就先停止。确认目标账号和名称后才正式部署。
+检查构建成功、入口、绑定、压缩大小和当前套餐限制。任何一步报错就先停止。下方命令只用于首次发布。更新已有站点按页首步骤保留变量。确认目标账号和名称后才正式部署。
 
 ```powershell
 npx.cmd wrangler@4 deploy
@@ -74,7 +81,7 @@ npx.cmd wrangler@4 deploy
 npx.cmd wrangler@4 secret put OWNER_EMAIL
 ```
 
-4. 用未登录的无痕窗口测试首页与 /api/desk，未经授权只能看到登录挑战或拒绝响应。再用本人账号打开，确认页面加载 1,407 篇论文，且云同步成功。若一直 403，检查 Access 是否覆盖正式域名、实际登录邮箱与 Secret 是否一致、请求是否直接到达 Worker。不要移除访问检查来排错。
+4. 用未登录的无痕窗口测试首页、/api/desk 与 /catalog/，未经授权只能看到登录挑战或拒绝响应。再用本人账号打开，确认两届均可加载，且云同步成功。若一直 403，检查 Access 是否覆盖正式域名、实际登录邮箱与 Secret 是否一致、请求是否直接到达 Worker。不要移除访问检查来排错。
 5. 个人入口会校验 ctx.access.getIdentity()，覆盖客户端传来的身份头，映射到固定 owner 值 personal-v1。切换允许的邮箱会把同一套数据交给新邮箱，切勿将这套配置用作多人系统。每台设备应使用自己的受保护浏览器配置文件，退出 Access 不会自动删除本地缓存。
 
 ## 4. 选择一种数据迁移路径
@@ -91,10 +98,10 @@ node scripts/verify-migration.mjs "$privateDir/before.json" "$privateDir/after.j
 
 ### B. 还需要全部历史与阅读位置
 
-这条路径依赖旧站可授权导出本人完整数据。仓库和网页 JSON 均不含这些行。若原站由第三方托管，目标账号的 Wrangler 无法直接读取旧库。请在旧站仍可访问时从原托管方取得有权导出的、未截断的两表记录。无法取得时只能走路径 A，并保留旧站或已有的私有快照。
+这条路径依赖旧站可授权导出本人完整数据。仓库和网页 JSON 均不含这些行。若原站由第三方托管，目标账号的 Wrangler 无法直接读取旧库。请在旧站仍可访问时从原托管方取得有权导出的、未截断的全部业务表记录。无法取得时只能走路径 A，并保留旧站或已有的私有快照。
 
-1. 暂停两端写入，保留原始副本。按本人 owner 读取全部 desk_history 版本及 desk_position，检查分页没有遗漏。单篇历史界面最多显示最近 20 条，不能代替整库导出。
-2. 在私有离线环境筛出本人的行，将两张表内的 owner 统一映射为 personal-v1。保留 rev、doi、body、saved、stamp 原值，核对 JSON 无截断，DOI 属于当前论文集。不要对整份文本做全局替换，避免改坏笔记。使用 SQLite 参数绑定生成副本，再导出仅含两表 INSERT 的 data-only.sql，保存在仓库外。
+1. 暂停两端写入，保留原始副本。按本人 owner 读取全部 desk_history 版本、desk_position 以及已迁移库中的 desk_collection_position，检查分页没有遗漏。单篇历史界面最多显示最近 20 条，不能代替整库导出。
+2. 在私有离线环境筛出本人的行，将各业务表内的 owner 统一映射为 personal-v1。保留 rev、doi、body、saved、stamp 和适用的 collection_id 原值，核对 JSON 无截断，稳定标识与当前目录对应。不要对整份文本做全局替换，避免改坏笔记。使用 SQLite 参数绑定生成副本，再导出仅含所需业务表 INSERT 的 data-only.sql，保存在仓库外。
 3. 使用第 2 节已建表、尚无任何阅读记录和位置的独立库。若登录测试写入了位置，请改用新的空库并重新绑定。**不要同时导入路径 A 的 JSON。** 先用本地 SQLite 副本试导，成功后再向目标空库写入。
 
 ```powershell

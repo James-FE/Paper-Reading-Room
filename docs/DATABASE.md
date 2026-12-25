@@ -1,14 +1,14 @@
 # 数据库与备份范围
 
-[回到首页](../README.md) · [Cloudflare 迁移步骤](CLOUDFLARE.md) · [完整建表语句](../drizzle/0000_desk.sql)
+[回到首页](../README.md) · [Cloudflare 迁移步骤](CLOUDFLARE.md) · [基础表](../drizzle/0000_desk.sql) · [分集位置](../drizzle/0001_collection_position.sql) · [备份和恢复](../HANDOFF.md#备份与恢复)
 
 ## 数据放在哪里
 
 | 内容 | 存放位置 | 如何迁移 |
 | --- | --- | --- |
-| 1,407 篇论文、翻译、问题和难点 | catalog 清单和分片 | 随项目构建，稳定 paperId 是关联键 |
+| 各届题录、译文、两问导读、方向和日程 | catalog 清单和分片 | 随项目构建，稳定 paperId 是关联键 |
 | 评分、兴趣理由、笔记、标签、已读、收藏 | 浏览器缓存及同步后的 desk_history | 当下状态用 JSON，全部版本需原数据库行 |
-| 上次看的论文、筛选和检索条件 | desk_position 和本地状态 | 整库路径，或手动记录 DOI 与筛选条件 |
+| 上次看的论文、筛选和检索条件 | desk_collection_position、旧版 desk_position 和本地状态 | 整库备份保留两张位置表，JSON 不含位置 |
 | 尚未同步的草稿、冲突、界面偏好 | 旧域名下的浏览器存储 | 逐设备同步并处理冲突，偏好在新站重设 |
 | 每日备份目录授权 | 该浏览器的 IndexedDB | 新域名重新授权，不在数据库中 |
 
@@ -60,13 +60,16 @@ OneDrive 备份把变化按服务器保存时间折算到上海自然日。兴�
 
 ## 只读核对
 
-以下查询只返回计数和最大版本号，可分别对已授权的原库副本和新库运行。将参数绑定到相应站点的本人标识。不要公开查询结果或数据文件。
+以下查询只返回计数、集合标识、时间戳和最大版本号，可分别对已授权的原库副本和新库运行。将参数绑定到相应站点的本人标识。不要公开查询结果或数据文件。
 
 ```sql
 SELECT COUNT(*) AS versions, COUNT(DISTINCT doi) AS papers,
        COALESCE(MAX(rev),0) AS last_rev
 FROM desk_history WHERE owner = ?;
 SELECT COUNT(*) AS positions FROM desk_position WHERE owner = ?;
+-- 仅在确认已应用 0001 后查询
+SELECT collection_id, COUNT(*) AS positions, MAX(stamp) AS last_stamp
+FROM desk_collection_position WHERE owner = ? GROUP BY collection_id;
 ```
 
 整库迁移还应在私有环境按 rev 比较每行 doi、body、saved 和位置内容。仅通过计数无法发现字段错配。走网页 JSON 路径时历史行数和 rev 会变化，改用离线脚本核对六项阅读数据。

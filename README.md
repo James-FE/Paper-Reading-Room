@@ -2,18 +2,34 @@
 
 [![CI](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml)
 
-[下载正式版](https://github.com/James-FE/Paper-Reading-Room/releases/latest) · [开发与测试](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [项目维护约定](AGENTS.md)
+[接手项目](HANDOFF.md) · [新增会议](HANDOFF.md#批量新增一届会议) · [开发与测试](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [维护约定](AGENTS.md)
 
-在 KDD 2026 的 1,407 篇论文和 CogSci 2026 的 390 条 AI 候选之间切换。两届均可按研究方向和官方日程交叉筛选。点击「看整场」即可按日程顺序阅读本库收录的同场论文。KDD 保留赛道和录用批次。CogSci 全部 390 条都有中文标题、摘要与两问解读，候选集尚未完成长文核验。逐篇看中英文标题与摘要，先理解作者要解决的问题和难点，再写下自己感兴趣的原因，给出 1–10 分的评价。支持筛选、收藏、标签、跨设备续读、版本恢复和 OneDrive 同步文件夹备份。
+论文阅览室是一个单人使用的中英双语选题工具。可以从研究方向或会议日程进入，读摘要、看英文依据，回答「为什么感兴趣」，再用 1–10 分评分和笔记积累自己的选题清单。
 
-**这里是论文阅览室的开发主仓库，起点为可独立构建的第 4 版。** 论文内容随源码提供。个人阅读数据留在各自的浏览器、数据库和私有备份中。仓库没有绑定生产数据库，没有自动部署流程。
+## 已收录的会议
 
-| 目标 | 从哪里开始 |
+| 会议 | 规模 | 可用的浏览方式 |
+| --- | ---: | --- |
+| KDD 2026 | 1,407 篇 | 10 个研究方向、63 个小方向、赛道、录用批次、口头报告和海报 |
+| CogSci 2026 | 390 条 AI 候选 | 时序、游戏与博弈、大模型等研究方向，以及已匹配的会议日程 |
+
+两届共 1,797 条，均含中文标题、中文摘要和两问导读。两问分别解释论文研究什么问题、作者当时面临什么困难。译文是初读辅助，难点可能包含推断，引用时请核对原文。CogSci 的 390 条来自 1,131 条会议记录的初筛，含会议活动，尚未逐条确认篇幅。[数据来源和筛选口径](docs/CATALOG.md)
+
+- **找方向**　展开大类再选小类。论文可跨方向归类，父级按论文去重。筛选后显示「当前命中数 / 该分类总数」。
+- **看整场**　在论文详情点击场次，清除其他过滤条件，按日程次序查看本库收录的同场内容。试试在 KDD 搜索 `TS-Memory:`，或在 CogSci 搜索 `Co-Overcooked`。
+- **接着读**　每届独立保存阅读位置和筛选条件。支持搜索、兴趣分布、收藏、已读、标签、笔记、历史版本、离线队列及冲突核对。
+- **带走记录**　可导出全库或当前届 JSON，并兼容旧版 KDD 备份。CSV 和 Markdown 用于分析。需要完整历史和阅读位置时请另外备份 D1。
+
+## 当前部署
+
+2026-12-25 已将 [应用版本 3b94978](https://github.com/James-FE/Paper-Reading-Room/commit/3b9497889bf22842714302e08f4ec99964d82097) 部署到原有 Cloudflare Worker，并通过双会议、身份验证、云同步和原记录验收。个人站受 Access 保护。仓库不保存个人站登录信息或生产数据库。合并 GitHub、更新工作空间预览、部署个人站和创建 [Release](https://github.com/James-FE/Paper-Reading-Room/releases) 是独立操作。
+
+| 目的 | 入口 |
 | --- | --- |
-| 本机试用 | 按下方命令启动，使用模拟账号和内存数据库 |
-| 在自己的 Cloudflare 账号部署 | [部署、导入、验证和回退](docs/CLOUDFLARE.md) |
-| 理解数据和同步逻辑 | [表结构、字段、索引及备份范围](docs/DATABASE.md) · [建表 SQL](drizzle/0000_desk.sql) |
-| 核对两份 JSON 导出 | [离线校验脚本](scripts/verify-migration.mjs) |
+| 交给下一位 GPT | [项目交接、验收基线和批处理流程](HANDOFF.md) |
+| 更新现有站点或部署新站 | [Cloudflare 分场景操作](docs/CLOUDFLARE.md) |
+| 查阅数据与恢复方案 | [D1 表结构](docs/DATABASE.md) · [备份选择](HANDOFF.md#备份与恢复) · [离线比对 JSON](scripts/verify-migration.mjs) |
+| 本机试用 | 下方命令启动模拟账号和内存数据库 |
 
 ## 本机试用
 
@@ -40,8 +56,6 @@ npm.cmd run dev
 - `drizzle/` 保存空库结构。启用数据库绑定名 `DB`。原站项目标识已在 `.openai/hosting.json` 中替换为占位符，个人部署不需要填写。
 - `scripts/` 和 `tests/` 提供构建、校验、本机预览、模拟数据库和自动化测试。
 
-## 复核快照
+## 维护边界
 
-执行 `npm run check` 将生成 `dist/server/index.js`、验证模块并运行测试。原始第 4 版服务端产物的 SHA-256 为 `38cf2514d5f2502f61f1992c7404d4141a55447476c510b0946090bc9cca7c4c`。多会议开发版的产物与该历史快照不同。仅在旧版检出目录时，在 PowerShell 中执行 `Get-FileHash dist/server/index.js` 可核对未改动的快照。新增个人部署入口位于产物外部。
-
-**长期保留数据** 请定期在「导出与备份」下载 JSON，另存到私有位置。GitHub 只保留代码和空库结构。每次推送及 PR 自动触发 Windows、Linux 和 Chromium 测试。正式版本经手动发起、自动验证后发布到 GitHub Releases。站点发布与代码同步分开执行。切勿把真实 JSON、私人 Markdown、CSV、SQL 数据、目录授权或密钥提交到公开仓库。
+推送和 PR 会触发 Windows、Linux、Chromium 检查，不会自动部署。每次更新生产前先保留可恢复的私有 SQL 备份。浏览器的 OneDrive 功能写入用户授权的本地同步目录，网页关闭后不能持续写入。不要把生产备份、个人记录、目录授权、真实部署配置或密钥放入公开仓库。
