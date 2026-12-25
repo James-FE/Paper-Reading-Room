@@ -2,7 +2,7 @@ import { preflight } from './preflight.mjs'
 import { wranglerVersion } from './toolchain.mjs'
 
 // Offline site fixture only. No production credentials, shell or HTTP adapter.
-export async function simulate(p,baseline,mode,getMain) {
+export async function simulate(p,baseline,mode,ciSha,getMain) {
   const config = {
     name:'fixture-reader', main:'cloudflare/entry.mjs', compatibility_date:'2026-12-01',
     workers_dev:true, preview_urls:false,
@@ -16,7 +16,7 @@ export async function simulate(p,baseline,mode,getMain) {
   const bookmark = 'fixture-only'
   let release
   return preflight(p,registration,mode,{
-    quality:()=>({sha:p.target,passed:true}),
+    quality:()=>({sha:ciSha,passed:ciSha === p.target}),
     permissions:()=>({readD1:true,bookmark:true,inspect:true,updateWorker:mode === 'publish'}),
     tool:()=>({version:wranglerVersion,compatible:true}),
     bundle:()=>bundle,

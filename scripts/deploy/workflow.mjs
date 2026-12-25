@@ -2,7 +2,7 @@ import { versionId } from './plan.mjs'
 
 const repository = 'James-FE/Paper-Reading-Room'
 const required = ['Node 24 / ubuntu-latest','Node 24 / windows-latest','Chromium / browser E2E']
-const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
+export const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
 
 export function authorize(env) {
   return env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REPOSITORY === repository

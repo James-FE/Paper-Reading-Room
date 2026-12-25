@@ -32,6 +32,7 @@ jobs:
     outputs:
       pin: ${{ steps.plan.outputs.pin }}
       ci: ${{ steps.lookup.outputs.status }}
+      sha: ${{ steps.lookup.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -94,4 +95,5 @@ jobs:
           DEPLOY_BASELINE: ${{ vars.DEPLOY_SIMULATION_BASELINE }}
           DEPLOY_PIN: ${{ needs.prepare.outputs.pin }}
           CI_GATE: ${{ steps.confirm.outputs.status || needs.prepare.outputs.ci }}
+          CI_SHA: ${{ steps.confirm.outputs.sha || needs.prepare.outputs.sha }}
         run: node scripts/deploy/dispatch.mjs run
