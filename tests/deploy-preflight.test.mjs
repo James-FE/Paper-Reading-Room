@@ -350,3 +350,32 @@ test('P06 a failed final state read cannot report a stale version as current', a
   assert.equal(result.currentVersion,null)
   assert.equal(result.request.status,'UPDATE_REQUESTED')
 })
+
+test('P06 an old first observation needs one independent read and consistent evidence', async t => {
+  for (const [second,expected] of [['old','REVIEW'],['target','VERIFIED'],['error','REVIEW'],
+    ['split','REVIEW'],['other','REVIEW'],['confirmed-old','FAILED']]) await t.test(second,async () => {
+    let reads = 0
+    const s = publication(({io},reply) => {
+      const site = io.site
+      io.site = async () => {
+        const live = structuredClone(await site())
+        reads++
+        if (reads === 1 || second === 'old' || second === 'confirmed-old') {
+          live.traffic = [{version,percent:100}]
+          delete live.release
+        } else if (second === 'error') throw Error('private-marker')
+        else if (second === 'split') live.traffic = [{version,percent:90},{version:next,percent:10}]
+        else if (second === 'other') live.traffic[0].version = db
+        return live
+      }
+      if (second === 'confirmed-old') { reply.ok = false; delete reply.versionId }
+    })
+    const result = await publishOnce(s)
+    assert.equal(result.status,expected,second)
+    assert.equal(reads,second === 'target' ? 3 : 2)
+    if (second === 'target') {
+      assert.equal(result.data,'MATCH')
+      assert.equal(result.access,'PROTECTED')
+    }
+  })
+})
