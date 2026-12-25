@@ -5,6 +5,7 @@ import { appendFileSync, cpSync, mkdtempSync, renameSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { plan } from '../scripts/deploy/plan.mjs'
+import { dispatch } from '../scripts/deploy/dispatch.mjs'
 
 const stable = 'cb41eefb18625b76208549f7016e3cbb2a82122d'
 const target = '2d578bde65a97e6bf2fb6a9b67324c6a466ddfa1'
@@ -19,7 +20,7 @@ test('A05 missing history, short or symbolic revisions never skip', () => {
   }
 })
 
-test('A01–A05 compare committed trees including deletes and both sides of renames', t => {
+test('A01–A05 compare committed trees including deletes and both sides of renames', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'plan-fixture-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -44,6 +45,37 @@ test('A01–A05 compare committed trees including deletes and both sides of rena
   const result = plan(base, style, cwd)
   assert.equal(result.level, 'L1', result.reason)
   assert.equal(result.status, 'CHECK')
+  await t.test('G02–G03 dispatch locks the actual Git tree and routes only L1 through simulated preflight', async () => {
+    const env = { GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:'James-FE/Paper-Reading-Room',
+      GITHUB_REF:'refs/heads/main',GITHUB_ACTOR:'James-FE',GITHUB_TRIGGERING_ACTOR:'James-FE',
+      GITHUB_SHA:style,GITHUB_RUN_ATTEMPT:'1',DEPLOY_MODE:'check',
+      DEPLOY_BASELINE:JSON.stringify({stable:base,version:'11111111-1111-4111-8111-111111111111'}) }
+    const reads = []
+    const get = path => { reads.push(path); return {object:{sha:style}} }
+    const run = (stage,patch={},read=get) => dispatch(stage,{...env,...patch},read,cwd)
+    assert.equal((await run('plan',{GITHUB_SHA:docs})).status,'BLOCKED')
+    assert.equal((await run('plan',{DEPLOY_BASELINE:JSON.stringify({stable:style,version:'11111111-1111-4111-8111-111111111111'})})).status,'SKIPPED')
+    const prepared = await run('plan')
+    assert.equal(prepared.status,'CHECK')
+    assert.match(prepared.pin,/^[a-f0-9]{64}$/)
+    const gate = {DEPLOY_PIN:prepared.pin,CI_GATE:'PASS'}
+    assert.equal((await run('run',{...gate,CI_GATE:'BLOCKED'})).status,'BLOCKED')
+    assert.equal((await run('run',{...gate,DEPLOY_PIN:'bad'})).status,'BLOCKED')
+    assert.deepEqual(reads,[])
+    assert.equal((await run('run',gate)).status,'CHECKED')
+    assert.deepEqual(reads,['/git/ref/heads/main','/git/ref/heads/main'])
+    env.DEPLOY_MODE = 'publish'
+    assert.equal((await run('run',gate)).status,'BLOCKED')
+    gate.DEPLOY_PIN = (await run('plan')).pin
+    let n = 0
+    const drift = await run('run',gate,()=>({object:{sha:++n === 1 ? style : docs}}))
+    assert.equal(drift.status,'BLOCKED')
+    assert.equal(n,2)
+    const published = await run('run',gate)
+    assert.equal(published.status,'VERIFIED')
+    assert.equal(published.data,'MATCH')
+    assert.equal(published.access,'PROTECTED')
+  })
   writeFileSync(join(cwd,'cloudflare/entry.mjs'), '')
   const emptyEntry = commit()
   appendFileSync(join(cwd,'README.md'), ' update')

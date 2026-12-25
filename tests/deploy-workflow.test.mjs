@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { authorize, quality, summary } from '../scripts/deploy/workflow.mjs'
+import { dispatch } from '../scripts/deploy/dispatch.mjs'
 
 const repo = 'James-FE/Paper-Reading-Room'
 const target = 'a'.repeat(40), other = 'b'.repeat(40)
@@ -62,6 +63,21 @@ test('G02 missing results use ci.yml, fallback requires this run and all three s
   assert.equal(await quality(env,called.get,'success'),'PASS')
   called.jobs[2].conclusion = 'skipped'
   assert.equal(await quality(env,called.get,'success'),'BLOCKED')
+})
+
+test('G01–G03 dispatch refuses unauthorized reads and only propagates a verified gate', async () => {
+  let reads = 0
+  const get = path => { reads++; return ci().get(path) }
+  for (const stage of ['plan','ci','run']) {
+    const result = await dispatch(stage,{...env,GITHUB_RUN_ATTEMPT:'2'},get)
+    assert.equal(result.status,'BLOCKED')
+  }
+  assert.equal(reads,0)
+  assert.equal((await dispatch('ci',env,get)).status,'PASS')
+  assert.equal((await dispatch('ci',env,()=>({workflow_runs:[]}))).status,'RUN_CI')
+  assert.equal((await dispatch('ci',{...env,CI_FALLBACK:'skipped'},get)).status,'BLOCKED')
+  assert.equal((await dispatch('run',{...env,CI_GATE:'PASS',DEPLOY_BASELINE:'private-marker'},get)).status,'BLOCKED')
+  assert.equal(reads,2)
 })
 
 test('G04 allowlisted short summaries separate all outcomes and omit private evidence', () => {
