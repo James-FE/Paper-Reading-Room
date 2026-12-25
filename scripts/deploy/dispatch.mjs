@@ -6,6 +6,8 @@ import { simulate } from './simulate.mjs'
 
 const stop = {status:'BLOCKED'}
 
+export function actionResult() { return {code:1,output:'',report:''} }
+
 export async function dispatch(stage,env,get,cwd = process.cwd()) {
   try {
     if (!authorize(env)) return stop

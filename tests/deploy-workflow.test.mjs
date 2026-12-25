@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { authorize, quality, summary } from '../scripts/deploy/workflow.mjs'
-import { dispatch } from '../scripts/deploy/dispatch.mjs'
+import { dispatch, actionResult } from '../scripts/deploy/dispatch.mjs'
+import { existsSync, readFileSync } from 'node:fs'
 
 const repo = 'James-FE/Paper-Reading-Room'
 const target = 'a'.repeat(40), other = 'b'.repeat(40)
@@ -97,4 +98,51 @@ test('G04 allowlisted short summaries separate all outcomes and omit private evi
   assert.match(summary(target,{status:'VERIFIED',data:'MATCH',access:'PROTECTED'}),/100%.*绑定.*一致.*保护/s)
   assert.doesNotMatch(summary(marker,{status:marker}),/private-marker|已部署/)
   assert.doesNotMatch(summary(target,{status:'UPDATE_REQUESTED'}),/已部署/)
+})
+
+test('G03–G04 only control decisions and a validated pin enter job outputs', () => {
+  const pin = 'f'.repeat(64)
+  const ready = actionResult(target,{status:'CHECK',pin,body:'private-marker'})
+  assert.equal(ready.code,0)
+  assert.equal(ready.output,'status=CHECK\npin='+pin+'\n')
+  assert.equal(ready.report,'')
+  for (const status of ['BLOCKED','REVIEW','FAILED','SKIPPED','CHECKED','VERIFIED','UPDATE_REQUESTED','PASS','RUN_CI']) {
+    const result = actionResult(target,{status,reason:'private-marker',pin:'bad\nextra=private-marker'})
+    assert.equal(result.code,['BLOCKED','REVIEW','FAILED','UPDATE_REQUESTED'].includes(status) ? 1 : 0)
+    assert.doesNotMatch(result.output+result.report,/private-marker|extra=/)
+    if (!['PASS','RUN_CI'].includes(status)) assert.match(result.report,/模拟/)
+  }
+  assert.equal(actionResult(target,{status:'PASS\nextra=1'}).output,'status=BLOCKED\n')
+})
+
+const path = '.github/workflows/deploy-production.yml'
+const workflow = existsSync(path) ? readFileSync(path,'utf8') : ''
+
+test('G01 static workflow is manual only, owner only, main only, no reruns or cancellation', () => {
+  assert.match(workflow,/^name: Deploy Production$/m)
+  assert.match(workflow,/^on:\n  workflow_dispatch:\n/m)
+  assert.doesNotMatch(workflow,/^ *(push|pull_request|schedule|workflow_run|workflow_call|repository_dispatch):/m)
+  assert.match(workflow,/default: check\n +options: \[check, publish\]/)
+  for (const guard of ["github.event_name == 'workflow_dispatch'","github.ref == 'refs/heads/main'",
+    "github.repository == 'James-FE/Paper-Reading-Room'",'github.actor == github.repository_owner',
+    'github.triggering_actor == github.actor','github.run_attempt == 1']) assert.ok(workflow.includes(guard),guard)
+  assert.match(workflow,/group: deploy-production\n  cancel-in-progress: false/)
+  assert.doesNotMatch(workflow,/force|override|ignore.failure|continue-on-error/i)
+})
+
+test('G02–G03 static workflow pins all checkouts, isolates CI and exposes no production credentials', () => {
+  assert.match(workflow,/uses: \.\/\.github\/workflows\/ci\.yml/)
+  assert.match(workflow,/needs\.prepare\.outputs\.ci == 'RUN_CI'/)
+  assert.match(workflow,/CI_FALLBACK: \$\{\{ needs\.fallback\.result \}\}/)
+  assert.match(workflow,/needs\.prepare\.result == 'success'/)
+  assert.match(workflow,/DEPLOY_PIN: \$\{\{ needs\.prepare\.outputs\.pin \}\}/)
+  assert.match(workflow,/CI_GATE: .*steps\.confirm\.outputs\.status/)
+  for (const stage of ['plan','ci','run']) assert.ok(workflow.includes('run: node scripts/deploy/dispatch.mjs '+stage))
+  assert.equal((workflow.match(/ref: \$\{\{ github\.sha \}\}/g) ?? []).length,2)
+  assert.equal((workflow.match(/persist-credentials: false/g) ?? []).length,2)
+  assert.equal((workflow.match(/fetch-depth: 0/g) ?? []).length,2)
+  for (const [,action] of workflow.matchAll(/uses: (?!\.\/)(\S+)/g)) assert.match(action,/@[a-f0-9]{40}$/)
+  assert.doesNotMatch(workflow,/secrets|: write|upload-artifact|wrangler|npm |pull_request_target|cache: true/i)
+  for (const step of workflow.split(/\n      - /).filter(s=>s.includes('github.token')))
+    assert.match(step,/run: node scripts\/deploy\/dispatch.mjs ci/)
 })
