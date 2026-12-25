@@ -46,3 +46,5 @@ export function inspect(evidence) {
     return blocked('INCOMPLETE_EVIDENCE')
   }
 }
+
+export async function preflight() { return blocked('NOT_IMPLEMENTED') }

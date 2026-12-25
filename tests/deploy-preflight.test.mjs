@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inspect } from '../scripts/deploy/preflight.mjs'
+import { inspect, preflight } from '../scripts/deploy/preflight.mjs'
 
 const stable = '1'.repeat(40), target = '2'.repeat(40)
 const version = '11111111-1111-4111-8111-111111111111'
@@ -64,5 +64,102 @@ test('P02 missing or changed live evidence and unsafe configuration block', () =
     const f = fixture()
     mutate(f)
     assert.equal(inspect(f).status,'BLOCKED',String(mutate))
+  }
+})
+
+function simulation() {
+  const f = fixture(), calls = []
+  const pos = {owner:'sample',stamp:5,body:'{"doi":"sample","stamp":5}'}
+  const head = {bookmark:'private-bookmark',counts:{desk_position:1,desk_history:0,desk_collection_position:0}}
+  const permissions = {readD1:true,bookmark:true,inspect:true,updateWorker:true}
+  const io = {
+    async quality(sha) { calls.push('quality'); return {sha,passed:true} },
+    async permissions() { return permissions },
+    async site() { calls.push('site'); return f.live },
+    async bundle() { return f.bundle },
+    async mark(id) { assert.equal(id,db); calls.push('mark'); return head },
+    async page(id,table,offset) {
+      assert.equal(id,db)
+      return {bookmark:head.bookmark,offset,rows:table === 'desk_position' ? [pos] : [],done:true}
+    },
+    async wrangler(command) {
+      calls.push(command)
+      return {ok:true,version:'4.50.0',bundle:structuredClone(f.bundle)}
+    }
+  }
+  const run = (mode='check') => preflight(f.plan,f.registration,mode,io)
+  return { ...f,io,run,calls,pos,head,permissions }
+}
+
+test('P03 L0 skips before reads, only L1 reaches the quality and permission checks', async () => {
+  for (const level of ['L0','L2','L3','UNKNOWN']) {
+    const s = simulation()
+    Object.assign(s.plan,{level,status:level === 'L0' ? 'SKIPPED' : 'BLOCKED'})
+    assert.equal((await s.run()).status,level === 'L0' ? 'SKIPPED' : 'BLOCKED')
+    assert.deepEqual(s.calls,[])
+  }
+  for (const mutate of [
+    s => { s.io.quality = () => ({sha:stable,passed:true}) },
+    s => { s.io.quality = () => ({sha:target,passed:false}) },
+    s => { s.permissions.readD1 = false }, s => { s.permissions.bookmark = false },
+    s => { s.permissions.inspect = false }, s => { s.permissions.updateWorker = false },
+    s => { s.live.access = 'bypass' }, s => { s.live.traffic[0].version = db }
+  ]) {
+    const s = simulation()
+    mutate(s)
+    assert.equal((await s.run('publish')).status,'BLOCKED')
+    assert.ok(!s.calls.includes('mark'))
+    assert.ok(!s.calls.some(Array.isArray))
+  }
+  assert.equal((await simulation().run('force')).status,'BLOCKED')
+})
+
+test('P03 fixed Wrangler dry run and at most one main Worker update with preserved variables', async () => {
+  for (const mode of ['check','publish']) {
+    const s = simulation()
+    if (mode === 'check') s.permissions.updateWorker = false
+    const result = await s.run(mode)
+    assert.deepEqual(result,{status:mode === 'check' ? 'CHECKED' : 'UPDATE_REQUESTED',rollbackVersion:version})
+    const deploy = ['wrangler@4.50.0','deploy','--config','wrangler.json','--keep-vars','--message',target]
+    assert.deepEqual(s.calls.filter(Array.isArray),[[...deploy,'--dry-run'],...(mode === 'publish' ? [deploy] : [])])
+    assert.ok(s.calls.filter(x => x === 'mark').length >= 6)
+    assert.equal(s.calls[0],'quality')
+  }
+})
+
+test('P03 reject incomplete or changing reads, dry run drift and late site changes without leaking errors', async () => {
+  for (const mutate of [
+    s => { s.head.bookmark = '' },
+    s => { s.head.counts.desk_position = 2 },
+    s => { s.pos.body = 'not-json' },
+    s => { s.io.mark = () => { throw Error('private-bookmark') } }
+  ]) {
+    const s = simulation()
+    mutate(s)
+    const result = await s.run('publish')
+    assert.equal(result.status,'BLOCKED')
+    assert.doesNotMatch(JSON.stringify(result),/private-bookmark|not-json/)
+    assert.ok(!s.calls.some(Array.isArray))
+  }
+  for (const mutate of [
+    s => { s.live.main = stable }, s => { s.live.traffic[0].version = db },
+    s => { s.live.protectionsUnchanged = false }, s => { s.permissions.updateWorker = false },
+    s => { s.pos.body = '{"doi":"moved","stamp":5}' },
+    s => { s.head.counts.desk_position = 0 },
+    s => { s.bundle.workerHash = 'd'.repeat(64) },
+    (s,r) => { r.version = '4.0.0' }, (s,r) => { r.ok = false },
+    (s,r) => { r.bundle.kind = 'workspace-preview' },
+    s => { throw Error('private-bookmark') }
+  ]) {
+    const s = simulation(), invoke = s.io.wrangler
+    s.io.wrangler = async command => {
+      const result = await invoke(command)
+      mutate(s,result)
+      return result
+    }
+    const result = await s.run('publish')
+    assert.equal(result.status,'BLOCKED',String(mutate))
+    assert.doesNotMatch(JSON.stringify(result),/private-bookmark|moved/)
+    assert.equal(s.calls.filter(Array.isArray).length,1)
   }
 })
