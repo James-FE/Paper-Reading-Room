@@ -320,8 +320,16 @@ test('E02 unpaged domains require empty account, both service queries and comple
   const valid = sample()
   assert.equal((await valid.check()).directory,directory)
   for(const path of [base,site,catalog]) assert.equal(valid.calls.filter(c=>c.url===root+path).length,1)
+  const zero = sample()
+  zero.routes[base].result_info = {page:0,per_page:0,count:0,total_count:0,total_pages:0}
+  assert.equal((await zero.check()).directory,directory)
+  delete zero.routes[catalog]
+  await assert.rejects(zero.check())
   await assert.rejects(sample().read())
   for (const change of [
+    r=>{r[base].result_info={page:0,per_page:0,count:0,total_count:1,total_pages:0}},
+    r=>{r[base].result_info={page:0,total_pages:1}},
+    r=>{r[base].result_info={per_page:0}},
     r=>{delete r[site]}, r=>{delete r[catalog]}, r=>{delete r[zones].result_info},
     r=>{r[base].result=[{service:'other'}]}, r=>{r[site].result=[{service:'reader'}]},
     r=>{r[catalog].result=[{service:'catalog'}]}, r=>{r[site].result_info.total_count=1},
