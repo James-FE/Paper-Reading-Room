@@ -23,7 +23,11 @@ function isolated(packageDir,action) {
       TMP:cwd,TEMP:cwd,TMPDIR:cwd,PATH:dirname(process.execPath),CI:'true',NO_COLOR:'1',
       WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:join(cwd,'tool.log'),npm_config_offline:'true'}
     if (process.platform === 'win32') env.SystemRoot = process.env.SystemRoot
-    const node = (args,input) => execFileSync(process.execPath,args,
+    // A production trial must run without network access. Never fall back to the host.
+    const protectedRun = process.env.DEPLOY_TARGET === 'production'
+    const binary = protectedRun ? '/usr/bin/unshare' : process.execPath
+    const prefix = protectedRun ? ['--user','--map-root-user','--net','--',process.execPath] : []
+    const node = (args,input) => execFileSync(binary,[...prefix,...args],
       {cwd,env,input,stdio:'pipe',encoding:'utf8',timeout:60000,windowsHide:true})
     const reported = node([cli,'--version']).trim()
     if (![version,'wrangler '+version,'⛅️ wrangler '+version].includes(reported)) throw Error()
