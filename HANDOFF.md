@@ -1,12 +1,12 @@
 # 论文阅览室开发交接
 
-更新于 2026-12-25，按北京时间记录。本文面向下一位 GPT 和维护者。公开文档只保留可复核的代码、流程和结果。实际登录信息、私有网址、账号与数据库标识、个人记录、备份和回退凭据由所有者保管。
+更新于 2026-12-26，按北京时间记录。本文面向下一位 GPT 和维护者。公开文档只保留可复核的代码、流程和结果。实际登录信息、私有网址、账号与数据库标识、个人记录、备份和回退凭据由所有者保管。
 
 [项目首页](README.md) · [维护约定](AGENTS.md) · [开发与测试](CONTRIBUTING.md) · [新增会议](#批量新增一届会议) · [备份与恢复](#备份与恢复) · [验收清单](#更新与验收)
 
 ## 接手先看这里
 
-1. 从 [James-FE/Paper-Reading-Room](https://github.com/James-FE/Paper-Reading-Room) 的最新 `main` 开始，记录远端 SHA，先读 [AGENTS.md](AGENTS.md)。核对当前工作树、用户新增需求和已部署版本。本文记录的是一次上线基线，之后的文档提交不会改变生产版本。
+1. 先读 [AGENTS.md](AGENTS.md)。开发或审查从 GitHub 最新 `main` 和目标 PR 开始，主站上线只需看 [M1.7.1 发布说明](docs/DEPLOY.md)。新增会议、备份或迁移再读本文对应章节。生产版本以最近成功的 `release` 摘要及 Cloudflare 实际流量为准。
 2. 站点已在个人 Cloudflare 正式运行。**不要重新建站、初始化 D1 或重做 CogSci 翻译。** 只修改论文目录通常不需要改数据库。工作空间预览与个人站使用独立的身份和数据库，预览中的标注不会自动迁入个人站。
 3. 区分本轮目标是数据整理、GitHub 同步、预览还是生产发布。普通代码与数据改动按仓库约定提交并核查 CI。生产变更依照用户当次授权执行，GitHub Release 仅在明确要求时创建。
 4. 下一届会议优先批量处理公开题录、摘要和官方日程。按稳定标识缓存和断点续做，禁止把逐篇浏览、逐篇下载 PDF 当作默认采集流程。只把异常项和必要样本交给模型复核。
@@ -15,7 +15,7 @@
 
 | 模块 | 当前能力与实现位置 |
 | --- | --- |
-| 会议与年份 | [清单](catalog/manifest.json) 管理论文集。首页只引用目录路径。按届加载索引，详情每 80 篇一片。部署须先发布无公开路由的目录服务，再给主站配置 ASSETS 服务绑定。搜索与统计限当前届。 |
+| 会议与年份 | [清单](catalog/manifest.json) 管理论文集。首页只引用目录路径。按届加载索引，详情每 80 篇一片。通过 ASSETS 绑定访问无公开路由的目录服务。索引不变时复用原目录。搜索与统计限当前届。 |
 | 阅读与筛选 | [阅读界面](app/index.html) 和 [目录逻辑](app/library.js) 支持中英文对照、两问导读、英文依据、检索、分层多标签、兴趣分布、场次与原文链接。父类对命中的稳定标识取并集。 |
 | 日程 | 「看整场」会清掉其他筛选，并按场次顺序浏览本库收录的记录。分数、已读等可再次叠加。显示条数可能少于大会日程中的报告总数。 |
 | 标注与续读 | [客户端同步](app/sync.js) 和 [服务端](worker/index.js) 支持 1–10 分、理由、笔记、标签、已读、收藏、历史版本、离线补传与冲突核对。相同论文键共享标注，每届独立记住阅读位置。 |
@@ -28,6 +28,10 @@
 - CogSci 已匹配 374 条日程，含 140 条海报、33 条口头报告、193 条闪电报告、5 条专题研讨会和 3 条工作坊。16 条未匹配。活动单列，篇幅待核实的记录仍属候选。时序研究 49 条、游戏与博弈 25 条、大模型 166 条，允许交叉归类。来源、许可和匹配细节见 [CATALOG.md](docs/CATALOG.md)。
 
 ## 正式部署回执
+
+**2026-12-26 · M1.7.1**　[PR #11](https://github.com/James-FE/Paper-Reading-Room/pull/11) 合并为 [5fc6db0](https://github.com/James-FE/Paper-Reading-Room/commit/5fc6db04b635af93ed0a004bef671895164226cd)。[生产运行](https://github.com/James-FE/Paper-Reading-Room/actions/runs/51926104162) 在一次审批后调用独立模块，主站新版本接收 100% 流量，匿名首页跳转 Access。发布前后三张表计数、历史最大版本、数据库和目录绑定、备份版本及定时计划一致。本次未做逐行比对、登录后写入测试或备份恢复。
+
+### 历史记录 · 2026-12-25 多会议迁移
 
 | 项目 | 2026-12-25 已核实状态 |
 | --- | --- |
@@ -88,33 +92,19 @@ node scripts/catalog/cogsci.mjs 2026-12-25-review
 1. 按 [现有清单](catalog/manifest.json) 追加 `collectionId`、会议名、年份、版本、来源、范围、日期、分类、分片与总数。键采用小写会议名加四位年份，例如 `example-2027`。保持旧届原顺序。
 2. 按稳定顺序写 `catalog/<collectionId>/papers-001.json` 等数组分片，可沿用每片 120 条的规模。清单中的路径相对 `catalog/`。每片按落盘 UTF-8 原始字节计算 SHA-256，换行也计入。核对每片数量、总数与唯一键数。
 3. 依照 [字段白名单](scripts/catalog/load.mjs) 和 [数据约定](docs/CATALOG.md) 写入。除导读外注意 `paperId`、`t`、`a`、`b`、`url`、`sourceName` 和 `top`。使用分层方向时确保 `top` 是两组字符串数组。原始许可证据、抓取状态及内部审核字段不要直接塞进正式分片。
-4. 用小型测试数据覆盖空值、同名不同文、同文跨届、标识冲突、日程缺失和错序、统计去重、筛选后续读、旧备份往返与手机布局。新增目录通常不需 SQL 迁移。当前详情虽按届请求，仍打包在 Worker 内。扩容前对照 [Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) 检查包大小、启动和内存，切勿只看 gzip。
+4. 用小型测试数据覆盖空值、同名不同文、同文跨届、标识冲突、日程缺失和错序、统计去重、筛选后续读、旧备份往返与手机布局。新增目录通常不需 SQL 迁移。详情已拆为私有静态资源。扩容时检查分片数量、大小、单届搜索和首屏开销。索引变化时先[发布私有目录](docs/CLOUDFLARE.md#静态资源升级)。
 
 ## 更新与验收
 
-在最新源码根目录使用 Node.js 24。只暂存准备公开的文件，先看差异再检查。下面的浏览器测试使用测试数据库，具体环境见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-```sh
-git status --short
-git diff --cached --stat
-git diff --cached --check
-npm run check:public
-npm run check
-npm ci --ignore-scripts
-npx playwright install chromium
-npm run test:e2e
-```
-
-- GitHub 同步后核对远端提交与对应 CI 三项任务，遇到并发先重新取最新提交。若同时更新工作空间预览，保留其托管侧配置，两端重建后用 `npm run verify:site -- <托管源码目录>` 比较核心 Worker、静态文件与迁移。仅在托管副本含真实项目配置时，build.sh 会生成自包含预览适配层。Cloudflare 使用 npm run build 和独立 ASSETS。该比较不核对生产数据。
-- 个人正式更新按 [Cloudflare 更新说明](docs/CLOUDFLARE.md) 操作。用户偏好使用本机已登录的 Chrome，遇到登录或授权障碍再通知本人。先确认各设备同步、暂停编辑、备份、记录可回退版本。使用私有配置运行 `npx wrangler@4 deploy --dry-run --keep-vars`，核对原站绑定及开关。只允许用 `cloudflare/entry.mjs` 作为入口。不要单独部署 `dist/server/index.js`。
-- 上线后检查原域名、流量、未登录拒绝及本人已同步。KDD 搜 `TS-Memory:`，选口头场次，应有 6 条，时间序列预测显示 6/84。CogSci 搜 `Co-Overcooked`，整场应有 T.12.1 至 T.12.5，叠加游戏环境与智能体应剩 1 条。换届、刷新、恢复原阅读位置，核对六项标注和完整历史。新会另选可重复的样例。
-- 异常时暂停写入，保存异常时点副本。先考虑回退 Worker 并保留兼容新增表。数据库恢复会影响备份之后的写入，另行评估、确认，勿为回退代码清库。
+- 日常开发与审查看 [Agent 约定](AGENTS.md)，主站发布按[发布说明](docs/DEPLOY.md)。仅另有托管预览对比需求时才使用 `npm run verify:site`。
+- 改会议或检索时按需抽查。KDD 搜 `TS-Memory:`，从论文打开口头报告场次。CogSci 搜 `Co-Overcooked`，核对同场顺序和方向筛选。换届、刷新、位置恢复及标注往返优先在模拟库验证。新会另选可重复样本。
+- 线上只读验收避免改动用户进度。打开具体论文也可能同步位置。只有涉及数据迁移时再按[数据库说明](docs/DATABASE.md)核对历史及位置内容。
 
 ## 备份与恢复
 
 | 需求 | 推荐做法 | 范围与限制 |
 | --- | --- | --- |
-| 近期误删或误写 | [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) | Cloudflare 自动提供时间点恢复。按 2026-12-25 文档，Workers Free 7 天、Paid 30 天。实际套餐需现场确认。 |
+| 近期误删或误写 | [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) | Cloudflare 自动提供时间点恢复。恢复窗口以目标库当前套餐和控制台显示为准。 |
 | 日常阅读备份 | [每日 JSON](docs/DATABASE.md) 写入本机授权的 OneDrive 同步目录，手动导出可补充 | 理由、笔记或评分变动触发。仅改收藏、标签、已读或位置不会触发。依赖浏览器打开及目录授权，不能恢复完整历史或续读位置。 |
 | 独立长期副本 | [每周 SQL 备份与恢复](onedrive-worker/OPERATIONS.md)，独立 Worker 写入个人 OneDrive 应用文件夹 | 每周日北京时间 03:00 自动运行，保留旧文件。迁移前另做即时快照。 |
 

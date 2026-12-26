@@ -4,7 +4,7 @@
 
 一个面向个人选题的中英双语论文阅读工具。按研究方向找论文，按会议日程看整场，用评分、标签和笔记整理下一步想读、想复现的工作。
 
-[本机试用](#本机试用) · [使用指南](#使用指南) · [数据与备份](#数据与备份) · [Cloudflare 部署](docs/CLOUDFLARE.md) · [项目交接](HANDOFF.md) · [变更记录](CHANGELOG.md)
+[本机试用](#本机试用) · [使用指南](#使用指南) · [数据与备份](#数据与备份) · [主站发布与 Agent 交接](docs/DEPLOY.md) · [新建与迁移](docs/CLOUDFLARE.md) · [项目交接](HANDOFF.md) · [变更记录](CHANGELOG.md)
 
 ## 收录范围
 
@@ -95,14 +95,15 @@ flowchart LR
 
 - **按需加载**　打开会议时加载该届列表索引，阅读时按需获取正文，每片最多 80 篇。首次全文检索再加载该届搜索数据。论文数据与主站程序分别构建。
 - **访问控制**　生产入口为 [cloudflare/entry.mjs](cloudflare/entry.mjs)，通过服务绑定访问[私有目录](cloudflare/catalog.jsonc)。请勿直接公开部署 [worker/index.js](worker/index.js) 或单独暴露编译后的内部入口。
-- **已有站点升级**　先核对目标账号、现有绑定和可恢复的私有 SQL 备份。仅改界面且目录散列未变时，可复用原目录服务。保留原 D1，勿重复执行已应用的迁移。详见[新建与升级指南](docs/CLOUDFLARE.md)。
+- **已有站点更新**　使用 [M1.7.1 主站发布流程](docs/DEPLOY.md)。目录索引未变时复用私有目录。更新资料需先单独处理目录服务，建表与迁移另行执行。
 
 ## 开发与维护
 
-本文介绍 `main` 分支的功能。推送或提交 PR 会触发 Linux、Windows 和 Chromium 检查。工作空间预览、Cloudflare 正式站部署及 [GitHub Release](https://github.com/James-FE/Paper-Reading-Room/releases) 分别执行，CI 通过不代表线上已经更新。
+本文介绍 `main` 功能。推送和 PR 均运行 Linux、Windows、Chromium 检查。仓库所有者推送到最新 `main` 或手动发起新 CI 后，需在 `production` 批准一次才会发布主站。查看 [CI 记录](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml) 中的 `release` 摘要确认实际上线版本。工作空间预览和 [GitHub Release 下载包](https://github.com/James-FE/Paper-Reading-Room/releases) 各自独立。
 
 | 任务 | 入口 |
 | --- | --- |
+| 开发、审查与上线 | [Agent 约定](AGENTS.md) · [主站发布说明](docs/DEPLOY.md) · [发布模块](scripts/deploy/publish.mjs) |
 | 新增会议或年份 | [批量收录流程](HANDOFF.md#批量新增一届会议) · [数据规范](docs/CATALOG.md) |
 | 修改导航、筛选或标签 | [页面](app/index.html) · [会议与日程](app/library.js) · [组合筛选](app/team.js) · [我的标签](app/tags.js) · [闪电报告主题](app/cogsci-flash.js) |
 | 排查同步或备份 | [同步与冲突处理](app/sync.js) · [浏览器备份](app/backup.js) · [数据库迁移](drizzle/) · [云端备份](onedrive-worker/) |

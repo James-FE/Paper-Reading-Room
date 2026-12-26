@@ -1,12 +1,18 @@
-# Cloudflare 个人部署与升级
+# Cloudflare 新建站点、私有目录与迁移
 
 [回到首页](../README.md) · [项目交接](../HANDOFF.md) · [数据库结构与备份边界](DATABASE.md)
+
+## 已有站点日常更新
+
+**常规更新走 [GitHub Actions 主站发布](DEPLOY.md)**。保持原 Worker、D1、Access 和备份配置。正式站已应用 0000、0001，不重复建表。只改页面或主站逻辑且索引不变时，无需运行下文命令，也不用本机登录 Wrangler。
+
+下文专供已授权的私有目录变更、新建站点、换账号和数据迁移。示例使用 Windows PowerShell 与 Node.js 24。控制台登录和阅览室访问授权分开配置。
 
 ## 静态资源升级
 
 原网址继续只运行身份校验与阅览室程序，直接接收 Access 登录身份。用服务绑定 `ASSETS` 访问私有目录服务，目录服务用 `FILES` 读取 Workers Static Assets。不要给目录服务添加公开路由、预览网址、D1 绑定或账号密钥。不要在主站上直接挂静态资源路由，防止影响原有身份校验。
 
-已有站点保留原私有 wrangler.json，在顶层合并以下一项，移除试验版主站的 assets 字段。完整示例见 [模板](../cloudflare/wrangler.example.json)。保持数据库 ID 和 Access 配置不变。静态资源迁移不执行 SQL。
+首次配置时，主站使用以下服务绑定。现有自动发布从 production 环境生成临时配置，无需修改本机文件。完整示例见 [模板](../cloudflare/wrangler.example.json)。保持数据库 ID 和 Access 配置不变。静态资源迁移不执行 SQL。
 
 ```json
 {
@@ -16,29 +22,23 @@
 }
 ```
 
-在核对账号、备份和部署目标之后，首次部署或更新数据时，在仓库根目录先部署 [私有目录服务](../cloudflare/catalog.jsonc)，再发布主站。只有 dist/assets 可上传为静态资源。目录服务的相对路径从 cloudflare/ 开始解析。
+首次部署或目录索引改变时，在仓库根目录构建并试运行 [私有目录服务](../cloudflare/catalog.jsonc)。只有 dist/assets 可上传为静态资源。目录服务的相对路径从 cloudflare/ 开始解析。
 
 ```powershell
 npm.cmd run check
-npx.cmd wrangler@4 deploy --config cloudflare/catalog.jsonc --dry-run
-npx.cmd wrangler@4 deploy --config cloudflare/catalog.jsonc
-npx.cmd wrangler@4 deploy --dry-run --keep-vars
+npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc --dry-run
 ```
 
-首次迁移后，后续更换资料时建议将新目录先部署至另一个未占用的私有服务名，并修改主站私有配置的 service 指向该名称，避免旧页面短暂缺片。保留前一服务直到验收与回退窗口结束。仅更新界面且目录散列未变时可以复用现有服务。主站每次读取都先校验身份，仍消耗 Worker 请求额度。确认 DB、ASSETS、OWNER_EMAIL 三个绑定及未登录访问拒绝。回退时同时核对主站和对应目录版本，保留现有数据库。旧页面若遇到旧路径失效，请同步后刷新。
+1. 在 `dist/assets/catalog/directory/` 找到新索引，文件名去掉 `.json` 即 `directory`。确认本次修改需要切换目录。保留上一目录版本，先安排旧页面和回退所需的资源。直接替换同名服务可能导致旧页面缺片。
+2. 核对目标账号、私有服务名与无公开入口的配置。**仅在已获目录发布授权时**，用 `npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc` 发布目录。确认部署版本和索引及分片可读。若采用另一个服务名，须同时规划主站绑定、仓库模板和私有配置的变更，单改私有配置会被发布模块拒绝。
+3. 已有正式站在验证私有目录后，更新 `production` 中 `CF_CHECK_CONFIG` 的 `directory`，保留其余设置。再按[主站流程](DEPLOY.md)发布匹配的提交。模块检查的是本次构建里是否有该索引，无法证明远端所有分片可读。新建站点则按下文完成首次配置。
+4. 验收时核对 `DB`、`ASSETS`、`OWNER_EMAIL` 和未登录访问限制。回退时核对主站和相应目录版本，保留数据库。旧页面遇到路径失效时先确认同步完成再刷新。
 
 ## 先判断是更新还是新建
 
-**已有多会议站点**　2026-12-25 正式站已完成 0001 迁移。常规更新不要重建 Worker、D1 或 Access，不要运行任何已应用的建表脚本。下方第 1–5 节是新建或迁移说明。
-
-1. 先核对已授权的目标账号、现有 Worker、已部署版本和流量。记录域名、Access 范围、预览开关、兼容日期、绑定及变量名。保留原有私有配置。核对 `DB` 指向同一个库，`OWNER_EMAIL` 保持加密。不要用模板覆盖本机配置。
-2. 各设备同步完成后暂停编辑。按第 5 节导出完整 SQL，在隔离副本试恢复。先查 `sqlite_master` 和表结构。当前库应有 `desk_history`、`desk_position` 和 `desk_collection_position`。遇到缺表、同名异构或异常数据先核查迁移历史。
-3. 对照 [交接验收清单](../HANDOFF.md#更新与验收) 构建和试运行。若已获本次部署授权且所有绑定与设置一致，可用 `npx.cmd wrangler@4 deploy --keep-vars` 更新原 Worker。`--keep-vars` 用于保留已有变量，其他配置仍需逐项核对。部署入口必须为 `cloudflare/entry.mjs`。
-4. 复查生产流量、Access、原有数据和两届功能。回退代码与恢复数据库分开进行。
-
 **从 v1 升级**　只在确认两张旧表健康、0001 尚未应用、整库备份已验证且在副本演练成功后，执行第 2 节中仅涉及 `0001_collection_position.sql` 的命令。保留旧表。Access 需覆盖首页、`/api/desk` 和 `/catalog/`。
 
-**全新部署或换账号**　从下方第 1 节开始。命令示例适用于 Windows PowerShell 和 Node.js 24。控制台登录与阅览室访问授权分开配置。
+**全新部署或换账号**　从下方第 1 节开始。首次发布主站前，按[静态资源升级](#静态资源升级)准备私有目录并确认绑定。
 
 ## 1. 先准备一份可恢复的私有备份
 
@@ -147,7 +147,7 @@ npx.cmd wrangler@4 d1 export kdd2026-desk --remote --output="$privateDir/d1-$sta
 ```
 
 - 验收前保留原站和备份。发现差异时暂停写入新站，另外导出新站数据，回到旧站继续。若两边都有修改，先逐篇核对不同的 DOI，再决定保留哪份。两站不会互相同步。
-- 更新应用时先备份，重新运行构建、测试和 dry-run，再发布到同一 Worker。不要重复执行初始建表脚本。代码回退与数据库恢复需分开处理。
+- 迁移完成后按[主站发布说明](DEPLOY.md)维护。不要重复执行初始建表脚本。代码回退与数据库恢复分开处理。
 
 ## 官方参考
 
