@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund wrangler@4.50.0
+          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund wrangler@4.177.0
           sed "s/REPLACE_WITH_YOUR_D1_DATABASE_ID/$(node -p 'crypto.randomUUID()')/" cloudflare/wrangler.example.json > wrangler.json
           trap 'rm -f wrangler.json' EXIT
           WRANGLER_SEND_METRICS=false "$RUNNER_TEMP/node_modules/.bin/wrangler" versions upload --config wrangler.json --keep-vars --message "$GITHUB_SHA" --dry-run --outdir "$RUNNER_TEMP/trial"
