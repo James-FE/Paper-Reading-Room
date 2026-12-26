@@ -30,7 +30,7 @@ jobs:
       - name: Build the approved commit without credentials
         run: |
           node scripts/build-local.mjs
-          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund wrangler@4.50.0
+          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund wrangler@4.177.0
       - name: Reject stale approvals
         env:
           GH_TOKEN: ${{ github.token }}
