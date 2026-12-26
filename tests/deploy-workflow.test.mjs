@@ -237,37 +237,3 @@ test('M1.6-A Git and clean builds cannot inherit private step inputs',async t=>{
     syncBuiltinESMExports()
   }
 })
-
-test('M1.7 uses one protected release for the tested main commit',()=>{
-  const ci = readFileSync('.github/workflows/ci.yml','utf8')
-  assert.match(ci,/needs: \[check, e2e\]/)
-  assert.match(ci,/release:\n    needs: \[check, e2e\]\n    if:/)
-  assert.match(ci,/versions upload .*--dry-run/)
-  assert.doesNotMatch(ci,/deploy-history|deploy-wrangler|secrets: inherit/)
-  assert.doesNotMatch(workflow,/workflow_call:|uses: \.\/\.github\/workflows/)
-  assert.equal(workflow.match(/environment: production/g)?.length,1)
-  for(const rule of ["github.ref == 'refs/heads/main'",'github.actor == github.repository_owner',
-    'github.run_attempt == 1','ref: $'+'{{ github.sha }}','persist-credentials: false',
-    'git/ref/heads/main','cancel-in-progress: false']) assert.ok(workflow.includes(rule),rule)
-  for(const [,action] of workflow.matchAll(/uses: (\S+)/g)) assert.match(action,/@[a-f0-9]{40}$/)
-  assert.doesNotMatch(workflow,/DEPLOY_BASELINE|CF_D1|CF_SITE_READ|dispatch\.mjs|: write|upload-artifact|\/zones|\/access\/apps|d1 execute|migrations apply/)
-  const parts = workflow.split('      - name: Publish only')
-  assert.equal(parts.length,2)
-  assert.doesNotMatch(parts[0],/secrets\./)
-  assert.deepEqual([...parts[1].matchAll(/secrets\.(\w+)/g)].map(m=>m[1]),['CF_CHECK_CONFIG','CF_WORKER_DEPLOY_TOKEN'])
-})
-
-test('M1.7 release script parses and guards catalog, version and login',async()=>{
-  const {execFileSync} = await import('node:child_process')
-  const script = workflow.split("<<'NODE'\n")[1].split('\n          NODE')[0]
-  execFileSync(process.execPath,['--check','--input-type=module'],{input:script,stdio:'pipe'})
-  const upload = script.indexOf("cli('versions','upload'")
-  const deploy = script.indexOf("cli('versions','deploy'")
-  assert.ok(upload>0 && deploy>upload)
-  assert.match(script.slice(0,upload),/assert\(await protectedSite\(\)/)
-  assert.match(script.slice(0,upload),/dist\/assets\/catalog\/directory\//)
-  assert.match(script.slice(upload,deploy),/--keep-vars/)
-  assert.match(script.slice(upload,deploy),/active\(\)===previous/)
-  assert.match(script.slice(deploy),/active\(\)===id && await protectedSite\(\)/)
-  assert.doesNotMatch(script,/\/d1\/|\/query|wrangler deploy|triggers deploy/)
-})

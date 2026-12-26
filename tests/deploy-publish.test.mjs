@@ -1,15 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync,readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { publish } from '../scripts/deploy/publish.mjs'
 
 const workflow = readFileSync('.github/workflows/ci.yml','utf8')
 
 test('M1.7 uses one protected release for the tested main commit',()=>{
-  const ci = workflow
-  assert.match(ci,/needs: \[check, e2e\]/)
-  assert.match(ci,/release:\n    needs: \[check, e2e\]\n    if:/)
-  assert.match(ci,/versions upload .*--dry-run/)
-  assert.doesNotMatch(ci,/deploy-history|deploy-wrangler|secrets: inherit/)
+  assert.match(workflow,/needs: \[check, e2e\]/)
+  assert.match(workflow,/release:\n    needs: \[check, e2e\]\n    if:/)
+  assert.match(workflow,/versions upload .*--dry-run/)
+  assert.doesNotMatch(workflow,/deploy-history|deploy-wrangler|secrets: inherit/)
   assert.doesNotMatch(workflow,/workflow_call:|uses: \.\/\.github\/workflows/)
   assert.equal(workflow.match(/environment: production/g)?.length,1)
   for(const rule of ["github.repository == 'James-FE/Paper-Reading-Room'",'github.triggering_actor == github.actor',
@@ -42,12 +43,13 @@ test('the retired reusable production workflow is absent',()=>{
   assert.equal(existsSync('.github/workflows/deploy-production.yml'),false)
 })
 
-// Characterize the current embedded program before moving it into the module.
-import { compileFunction } from 'node:vm'
-const body = workflow.split("<<'NODE'\n")[1].split('\n          NODE')[0]
-  .split('\n').slice(5).join('\n').replace('process.exitCode=1','return 1')
-const original = compileFunction('return (async()=>{const {fs,fetch,pause,execFileSync}=io;'+body+'\nreturn 0})()',['env','io','assert'])
-const publish = (env,io)=>original(env,io,assert)
+test('the standalone command fails closed without secrets and contains no database operations',()=>{
+  const path = 'scripts/deploy/publish.mjs'
+  assert.doesNotMatch(readFileSync(path,'utf8'),/\/d1\/|\/query|wrangler deploy|triggers deploy/)
+  const result = spawnSync(process.execPath,[path],{env:{},encoding:'utf8'})
+  assert.equal(result.status,1)
+  assert.match(result.stderr,/Missing production environment secrets/)
+})
 
 const previous = '11111111-1111-4111-8111-111111111111'
 const next = '22222222-2222-4222-8222-222222222222'
