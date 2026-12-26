@@ -173,7 +173,7 @@ test('G03–G04 only control decisions and a validated pin enter job outputs', (
   assert.equal(actionResult(target,{status:'PASS\nextra=1'}).output,'status=BLOCKED\n')
 })
 
-const path = '.github/workflows/deploy-production.yml'
+const path = '.github/workflows/ci.yml'
 const workflow = existsSync(path) ? readFileSync(path,'utf8') : ''
 
 test('M1.6-B production cannot be enabled by environment or credentials alone',async()=>{
@@ -241,10 +241,10 @@ test('M1.6-A Git and clean builds cannot inherit private step inputs',async t=>{
 test('M1.7 uses one protected release for the tested main commit',()=>{
   const ci = readFileSync('.github/workflows/ci.yml','utf8')
   assert.match(ci,/needs: \[check, e2e\]/)
-  assert.match(ci,/uses: \.\/\.github\/workflows\/deploy-production\.yml/)
+  assert.match(ci,/release:\n    needs: \[check, e2e\]\n    if:/)
   assert.match(ci,/versions upload .*--dry-run/)
-  assert.doesNotMatch(ci,/secrets\.|deploy-history|deploy-wrangler|secrets: inherit/)
-  assert.match(workflow,/^on:\n  workflow_call:\s*$/m)
+  assert.doesNotMatch(ci,/deploy-history|deploy-wrangler|secrets: inherit/)
+  assert.doesNotMatch(workflow,/workflow_call:|uses: \.\/\.github\/workflows/)
   assert.equal(workflow.match(/environment: production/g)?.length,1)
   for(const rule of ["github.ref == 'refs/heads/main'",'github.actor == github.repository_owner',
     'github.run_attempt == 1','ref: $'+'{{ github.sha }}','persist-credentials: false',
