@@ -14,7 +14,7 @@ test('M1.7 uses one protected release for the tested main commit',()=>{
   assert.doesNotMatch(workflow,/workflow_call:|uses: \.\/\.github\/workflows/)
   assert.equal(workflow.match(/environment: production/g)?.length,1)
   for(const rule of ["github.repository == 'James-FE/Paper-Reading-Room'",'github.triggering_actor == github.actor',
-    "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')","github.ref == 'refs/heads/main'",'github.actor == github.repository_owner',
+    "github.ref == 'refs/heads/main'",'github.actor == github.repository_owner',
     'github.run_attempt == 1','ref: $'+'{{ github.sha }}','persist-credentials: false',
     'git/ref/heads/main','cancel-in-progress: false']) assert.ok(workflow.includes(rule),rule)
   for(const [,action] of workflow.matchAll(/uses: (\S+)/g)) assert.match(action,/@[a-f0-9]{40}$/)
@@ -23,6 +23,17 @@ test('M1.7 uses one protected release for the tested main commit',()=>{
   assert.equal(parts.length,2)
   assert.doesNotMatch(parts[0],/secrets\./)
   assert.deepEqual([...parts[1].matchAll(/secrets\.(\w+)/g)].map(m=>m[1]),['CF_CHECK_CONFIG','CF_WORKER_DEPLOY_TOKEN'])
+})
+
+test('only automatic releases require a non-Markdown change in the full push',()=>{
+  const [checks,release] = workflow.split('\n  release:\n')
+  assert.doesNotMatch(checks,/paths-ignore:/)
+  assert.ok(checks.includes('BEFORE: $'+'{{ github.event.before }}'))
+  assert.ok(checks.includes(`git diff --no-renames --name-only "$BEFORE" HEAD -- . ':(exclude,glob,icase)**/*.md'`))
+  assert.ok(checks.includes('publish: $'+'{{ steps.changes.outputs.publish }}'))
+  assert.ok(checks.includes(`if [[ -n "$files" ]]; then echo 'publish=true'`))
+  assert.ok(release.replace(/\s+/g,' ').includes(
+    "(github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.e2e.outputs.publish == 'true'))"))
 })
 
 test('CI calls the standalone publisher once after checking the approved SHA',()=>{
