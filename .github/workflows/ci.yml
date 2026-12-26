@@ -4,14 +4,13 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -25,8 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          # The deployment classifier replays two fixed historical commits.
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -36,16 +33,16 @@ jobs:
         run: npm run check:public
       - name: Build, validate and run tests with an in-memory database
         run: npm run check
-      - name: Replay deployment classification against fixed Git history
-        run: node --test tests/deploy-history.mjs
-      - name: Verify official Wrangler dry-run with fictional bindings
+      - name: Trial the release command with a fictional D1 binding
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          version=$(node --input-type=module -e "import {wranglerVersion} from './scripts/deploy/toolchain.mjs'; console.log(wranglerVersion)")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund "wrangler@$version"
-          node --test tests/deploy-wrangler.mjs
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund wrangler@4.177.0
+          sed "s/REPLACE_WITH_YOUR_D1_DATABASE_ID/$(node -p 'crypto.randomUUID()')/" cloudflare/wrangler.example.json > wrangler.json
+          trap 'rm -f wrangler.json' EXIT
+          WRANGLER_SEND_METRICS=false "$RUNNER_TEMP/node_modules/.bin/wrangler" versions upload --config wrangler.json --keep-vars --message "$GITHUB_SHA" --dry-run --outdir "$RUNNER_TEMP/trial"
+          test -s "$RUNNER_TEMP/trial/entry.js"
       - name: Verify the hosted build matches the portable build
         if: runner.os == 'Linux'
         shell: bash
@@ -72,3 +69,11 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:e2e
+
+  release:
+    needs: [check, e2e]
+    if: >-
+      github.repository == 'James-FE/Paper-Reading-Room' &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/deploy-production.yml
