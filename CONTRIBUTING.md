@@ -34,7 +34,7 @@ npm.cmd run sync -- "更新主站发布说明"
 
 [CI](.github/workflows/ci.yml) 使用只读仓库权限。Windows 与 Linux 检查公开文件、构建和 Node 测试。Linux 另用虚构 D1 绑定试构建并比较两种构建的核心 Worker。Chromium 在本地模拟环境跑端到端测试。上述检查都不读取生产密钥。PR 和非 main 分支跳过发布。
 
-符合条件的 main 运行另有 `release` 任务。审批后重新构建、核对 main SHA，只有调用独立发布模块的步骤接收生产配置和令牌。修改模块时先用 `node --test tests/deploy-publish.test.mjs` 验证。详见[上线与故障处理](docs/DEPLOY.md)。
+仅改 `.md` 的推送会跳过 `release`，保留测试。其他符合条件的 main 推送或手动运行可进入生产审批。审批后重新构建、核对 main SHA，只有调用独立发布模块的步骤接收生产配置和令牌。修改模块时先用 `node --test tests/deploy-publish.test.mjs` 验证。详见[上线与故障处理](docs/DEPLOY.md)。
 
 公开文件检查只覆盖常见模式，提交前需人工检查差异。推送后的 CI 无法撤回已公开的信息。真实密钥一旦误传，应先吊销或轮换，再处理历史记录。
 
