@@ -11,6 +11,34 @@ import { wranglerVersion as version } from './toolchain.mjs'
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const entry = 'cloudflare/entry.mjs', worker = 'dist/server/index.js'
 
+// The hosted runner can restrict unprivileged network namespaces. Install a
+// per-process seccomp filter before exec. It is inherited by all descendants.
+// Keep local IPC for the bundler. A failed filter or probe aborts the trial.
+const offline = `
+import ctypes as c, errno, os, socket, sys
+lib = c.CDLL('libseccomp.so.2')
+lib.seccomp_init.restype = c.c_void_p
+ctx = c.c_void_p(lib.seccomp_init(0x7fff0000)) # SCMP_ACT_ALLOW
+if not ctx: raise RuntimeError()
+class Match(c.Structure):
+    _fields_ = [('arg',c.c_uint),('op',c.c_int),('a',c.c_uint64),('b',c.c_uint64)]
+def deny(name, *matches):
+    nr = lib.seccomp_syscall_resolve_name(name)
+    rules = (Match * len(matches))(*matches)
+    if nr < 0 or lib.seccomp_rule_add_array(ctx,0x50000 | errno.EPERM,nr,len(matches),rules):
+        raise RuntimeError()
+# Deny all non-local sockets, including any created through io_uring.
+deny(b'socket',Match(0,1,socket.AF_UNIX,0))
+deny(b'io_uring_setup')
+if lib.seccomp_load(ctx): raise RuntimeError()
+lib.seccomp_release(ctx)
+for family in (socket.AF_INET,socket.AF_INET6):
+    try: socket.socket(family)
+    except PermissionError: pass
+    else: raise RuntimeError()
+os.execv(sys.argv[1],sys.argv[1:])
+`
+
 // Use an already installed, reviewed official package. No npx, package manager,
 // shell, inherited project files, authentication state or credential environment.
 function isolated(packageDir,action) {
@@ -24,9 +52,10 @@ function isolated(packageDir,action) {
       WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:join(cwd,'tool.log'),npm_config_offline:'true'}
     if (process.platform === 'win32') env.SystemRoot = process.env.SystemRoot
     // A production trial must run without network access. Never fall back to the host.
-    const protectedRun = process.env.DEPLOY_TARGET === 'production'
-    const binary = protectedRun ? '/usr/bin/unshare' : process.execPath
-    const prefix = protectedRun ? ['--user','--map-root-user','--net','--',process.execPath] : []
+    const protectedRun = process.env.DEPLOY_TARGET === 'production' ||
+      (process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true')
+    const binary = protectedRun ? '/usr/bin/python3' : process.execPath
+    const prefix = protectedRun ? ['-I','-c',offline,process.execPath] : []
     const node = (args,input) => execFileSync(binary,[...prefix,...args],
       {cwd,env,input,stdio:'pipe',encoding:'utf8',timeout:60000,windowsHide:true})
     const reported = node([cli,'--version']).trim()
