@@ -1,21 +1,15 @@
 name: Deploy Production
-run-name: 离线模拟 · ${{ inputs.mode }} · ${{ github.sha }}
+run-name: 只读检查 · ${{ github.sha }}
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: 离线模拟（check 仅检查，publish 模拟发布）
-        type: choice
-        required: true
-        default: check
-        options: [check, publish]
 
 permissions:
   contents: read
 
 env:
-  DEPLOY_TARGET: simulation
+  DEPLOY_TARGET: production
+  DEPLOY_MODE: check
 
 concurrency:
   group: deploy-production
@@ -27,6 +21,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       github.repository == 'James-FE/Paper-Reading-Room' && github.actor == github.repository_owner &&
       github.triggering_actor == github.actor && github.run_attempt == 1
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -48,15 +43,13 @@ jobs:
           package-manager-cache: false
       - id: plan
         env:
-          DEPLOY_MODE: ${{ inputs.mode }}
-          DEPLOY_BASELINE: ${{ env.DEPLOY_TARGET == 'simulation' && vars.DEPLOY_SIMULATION_BASELINE || env.DEPLOY_TARGET == 'production' && vars.DEPLOY_BASELINE || '' }}
-        run: node scripts/deploy/dispatch.mjs plan
+          DEPLOY_BASELINE: ${{ vars.DEPLOY_BASELINE }}
+        run: node scripts/deploy/dispatch.mjs plan --check-only
       - id: lookup
         if: steps.plan.outputs.status == 'CHECK'
         env:
-          DEPLOY_MODE: ${{ inputs.mode }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/deploy/dispatch.mjs ci
+        run: node scripts/deploy/dispatch.mjs ci --check-only
 
   fallback:
     name: Fallback
@@ -70,6 +63,7 @@ jobs:
       !cancelled() && github.run_attempt == 1 && github.triggering_actor == github.actor &&
       needs.prepare.result == 'success' &&
       (needs.prepare.outputs.ci == 'PASS' || needs.prepare.outputs.ci == 'RUN_CI')
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -88,29 +82,25 @@ jobs:
       - id: confirm
         if: needs.prepare.outputs.ci == 'RUN_CI'
         env:
-          DEPLOY_MODE: ${{ inputs.mode }}
           CI_FALLBACK: ${{ needs.fallback.result }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/deploy/dispatch.mjs ci
-      - name: Simulate preflight and verify the outcome
-        if: env.DEPLOY_TARGET == 'simulation'
-        env:
-          DEPLOY_MODE: ${{ inputs.mode }}
-          DEPLOY_BASELINE: ${{ vars.DEPLOY_SIMULATION_BASELINE }}
-          DEPLOY_PIN: ${{ needs.prepare.outputs.pin }}
-          CI_GATE: ${{ steps.confirm.outputs.status || needs.prepare.outputs.ci }}
-          CI_SHA: ${{ steps.confirm.outputs.sha || needs.prepare.outputs.sha }}
-        run: node scripts/deploy/dispatch.mjs run
-      # Dormant until a reviewed change connects the protected environment and read transport.
-      - name: Build the checked commit without credentials
-        if: env.DEPLOY_TARGET == 'production' && inputs.mode == 'check'
-        run: node scripts/build-local.mjs
+        run: node scripts/deploy/dispatch.mjs ci --check-only
+      - name: Prepare the pinned trial without credentials
+        if: (steps.confirm.outputs.status || needs.prepare.outputs.ci) == 'PASS'
+        run: |
+          set -eu
+          version=$(node --input-type=module -e "import {wranglerVersion} from './scripts/deploy/toolchain.mjs'; console.log(wranglerVersion)")
+          npm install --prefix "$RUNNER_TEMP" --no-save --ignore-scripts --no-audit --no-fund "wrangler@$version"
+          node scripts/build-local.mjs
       - name: Read-only preflight
-        if: env.DEPLOY_TARGET == 'production' && inputs.mode == 'check'
+        if: (steps.confirm.outputs.status || needs.prepare.outputs.ci) == 'PASS'
         env:
-          DEPLOY_MODE: check
+          GH_TOKEN: ${{ github.token }}
+          CF_SITE_READ_TOKEN: ${{ secrets.CF_SITE_READ_TOKEN }}
+          CF_D1_READ_TOKEN: ${{ secrets.CF_D1_READ_TOKEN }}
+          CF_CHECK_CONFIG: ${{ secrets.CF_CHECK_CONFIG }}
           DEPLOY_BASELINE: ${{ vars.DEPLOY_BASELINE }}
           DEPLOY_PIN: ${{ needs.prepare.outputs.pin }}
           CI_GATE: ${{ steps.confirm.outputs.status || needs.prepare.outputs.ci }}
           CI_SHA: ${{ steps.confirm.outputs.sha || needs.prepare.outputs.sha }}
-        run: node scripts/deploy/dispatch.mjs run
+        run: node scripts/deploy/dispatch.mjs run --check-only
