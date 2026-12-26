@@ -85,7 +85,6 @@ test('G02 missing results use ci.yml, fallback requires this run and all three s
 })
 
 test('G02 fallback accepts only the named caller and its exact direct jobs', async () => {
-  assert.match(workflow,/^  fallback:\n    name: Fallback\n/m)
   for (const prefix of ['Other / ','Outer / Fallback / ','Fallback / Nested / ','fallback / ','']) {
     const f = ci()
     for (const job of f.jobs) { job.run_id = 123; job.name = 'Fallback / '+job.name }
@@ -193,29 +192,6 @@ test('M1.6-B production cannot be enabled by environment or credentials alone',a
   assert.equal((await dispatch('ci',production,get,undefined,offline)).status,'PASS')
 })
 
-test('E02 production is check-only and only the final step can read Cloudflare',()=>{
-  assert.match(workflow,/^  DEPLOY_TARGET: production\n  DEPLOY_MODE: check$/m)
-  assert.doesNotMatch(workflow,/inputs[.:]|publish|simulation|ACTIONS_.*DEBUG|continue-on-error/i)
-  for(const job of ['prepare','verify']){
-    const body = workflow.split('\n  '+job+':\n')[1].split(/\n  \w+:\n/)[0]
-    assert.match(body,/^    environment: production$/m)
-    assert.equal(body.split('vars.DEPLOY_BASELINE').length,2)
-  }
-  const steps = workflow.split(/\n      - /)
-  const last = steps.pop()
-  assert.match(last,/run: node scripts\/deploy\/dispatch.mjs run --check-only/)
-  assert.doesNotMatch(steps.join('\n'),/secrets\.|CF_.*TOKEN|CF_CHECK_CONFIG/)
-  for(const key of ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG'])
-    assert.ok(last.includes(key+': $'+'{{ secrets.'+key+' }}'))
-  assert.equal((last.match(/secrets\./g) ?? []).length,3)
-  const prep = steps.at(-1)
-  assert.match(prep,/wranglerVersion/)
-  assert.match(prep,/--ignore-scripts/)
-  assert.match(prep,/node scripts\/build-local.mjs/)
-  assert.doesNotMatch(prep,/github.token|secrets\.|DEPLOY_BASELINE/)
-  for(const stage of ['plan','ci','run']) assert.ok(workflow.includes('dispatch.mjs '+stage+' --check-only'))
-})
-
 test('E02 transport refuses other origins, redirects, writes and pre-run requests',async()=>{
   const root = 'https://api.cloudflare.com/client/v4/accounts/'+'a'.repeat(32)
   const get = {method:'GET',redirect:'error'}
@@ -232,42 +208,6 @@ test('E02 transport refuses other origins, redirects, writes and pre-run request
 })
 
 // Independent, credential-free evidence only. Never generate an approval or edit the registration.
-test('E02 clean build comparison for an operations-only range', {
-  skip: process.platform !== 'linux' || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_EVENT_NAME !== 'push'
-}, async t=>{
-  const {execFileSync:exec} = await import('node:child_process')
-  const {mkdtempSync,rmSync,readdirSync} = await import('node:fs')
-  const {tmpdir} = await import('node:os')
-  const {join} = await import('node:path')
-  const {createHash} = await import('node:crypto')
-  const opts = {env:{PATH:process.env.PATH},stdio:'pipe',maxBuffer:32*1024*1024}
-  const git = (...args)=>exec('git',args,opts)
-  const inputs = ['app','worker','catalog','drizzle','.openai/hosting.json','cloudflare/entry.mjs',
-    'scripts/build-local.mjs','scripts/compile.mjs','scripts/catalog/load.mjs']
-  const base = git('log','-1','--format=%H','--',...inputs).toString().trim()
-  const head = git('rev-parse','HEAD').toString().trim()
-  const paths = git('diff','--name-only','--no-renames','-z',base,head,'--').toString().split('\0').filter(Boolean)
-  if (!paths.length || !paths.every(p=>/^(scripts\/deploy\/.+\.mjs|tests\/deploy-[^/]+\.mjs|\.github\/workflows\/(ci|deploy-production)\.yml|docs\/.+\.md|README\.md)$/.test(p)))
-    return t.skip('Not an operations-only range')
-  function buildAt(ref) {
-    const cwd = mkdtempSync(join(tmpdir(),'check-build-'))
-    try {
-      exec('tar',['-xf','-'],{...opts,cwd,input:git('archive',ref,'--',...inputs)})
-      exec(process.execPath,['scripts/build-local.mjs'],{...opts,cwd})
-      const assets = join(cwd,'dist/assets')
-      const files = readdirSync(assets,{recursive:true,withFileTypes:true})
-        .filter(f=>f.isFile()).map(f=>join(f.parentPath,f.name).slice(cwd.length+1)).sort()
-      assert.ok(files.length)
-      const digest = createHash('sha256')
-      for(const name of ['cloudflare/entry.mjs','dist/server/index.js',...files])
-        digest.update(name+'\0').update(createHash('sha256').update(readFileSync(join(cwd,name))).digest())
-      return digest.digest('hex')
-    } finally { rmSync(cwd,{recursive:true,force:true}) }
-  }
-  assert.equal(buildAt(base),buildAt(head))
-  t.diagnostic('Equivalent clean builds '+base.slice(0,12)+'..'+head.slice(0,12)+' ('+paths.length+' paths)')
-})
-
 test('M1.6-A simulation is explicit and refuses accidental injection of protected inputs',async()=>{
   for (const key of ['CF_SITE_READ_TOKEN','CF_D1_READ_TOKEN','CF_CHECK_CONFIG']) {
     const result = await dispatch('ci',{...env,[key]:'private-marker'},ci().get)
@@ -298,32 +238,36 @@ test('M1.6-A Git and clean builds cannot inherit private step inputs',async t=>{
   }
 })
 
-test('G01 static workflow is manual only, owner only, main only, no reruns or cancellation', () => {
-  assert.match(workflow,/^name: Deploy Production$/m)
-  assert.match(workflow,/^on:\n  workflow_dispatch:\n/m)
-  assert.doesNotMatch(workflow,/^ *(push|pull_request|schedule|workflow_run|workflow_call|repository_dispatch):/m)
-  assert.doesNotMatch(workflow,/inputs:|publish/)
-  for (const guard of ["github.event_name == 'workflow_dispatch'","github.ref == 'refs/heads/main'",
-    "github.repository == 'James-FE/Paper-Reading-Room'",'github.actor == github.repository_owner',
-    'github.triggering_actor == github.actor','github.run_attempt == 1']) assert.ok(workflow.includes(guard),guard)
-  assert.match(workflow,/group: deploy-production\n  cancel-in-progress: false/)
-  assert.doesNotMatch(workflow,/force|override|ignore.failure|continue-on-error/i)
+test('M1.7 uses one protected release for the tested main commit',()=>{
+  const ci = readFileSync('.github/workflows/ci.yml','utf8')
+  assert.match(ci,/needs: \[check, e2e\]/)
+  assert.match(ci,/uses: \.\/\.github\/workflows\/deploy-production\.yml/)
+  assert.match(ci,/versions upload .*--dry-run/)
+  assert.doesNotMatch(ci,/secrets\.|deploy-history|deploy-wrangler|secrets: inherit/)
+  assert.match(workflow,/^on:\n  workflow_call:\s*$/m)
+  assert.equal(workflow.match(/environment: production/g)?.length,1)
+  for(const rule of ["github.ref == 'refs/heads/main'",'github.actor == github.repository_owner',
+    'github.run_attempt == 1','ref: $'+'{{ github.sha }}','persist-credentials: false',
+    'git/ref/heads/main','cancel-in-progress: false']) assert.ok(workflow.includes(rule),rule)
+  for(const [,action] of workflow.matchAll(/uses: (\S+)/g)) assert.match(action,/@[a-f0-9]{40}$/)
+  assert.doesNotMatch(workflow,/DEPLOY_BASELINE|CF_D1|CF_SITE_READ|dispatch\.mjs|: write|upload-artifact|\/zones|\/access\/apps|d1 execute|migrations apply/)
+  const parts = workflow.split('      - name: Publish only')
+  assert.equal(parts.length,2)
+  assert.doesNotMatch(parts[0],/secrets\./)
+  assert.deepEqual([...parts[1].matchAll(/secrets\.(\w+)/g)].map(m=>m[1]),['CF_CHECK_CONFIG','CF_WORKER_DEPLOY_TOKEN'])
 })
 
-test('G02–G03 static workflow pins all checkouts, isolates CI and keeps CI separate from production credentials', () => {
-  assert.match(workflow,/uses: \.\/\.github\/workflows\/ci\.yml/)
-  assert.match(workflow,/needs\.prepare\.outputs\.ci == 'RUN_CI'/)
-  assert.match(workflow,/CI_FALLBACK: \$\{\{ needs\.fallback\.result \}\}/)
-  assert.match(workflow,/needs\.prepare\.result == 'success'/)
-  assert.match(workflow,/DEPLOY_PIN: \$\{\{ needs\.prepare\.outputs\.pin \}\}/)
-  assert.match(workflow,/CI_GATE: .*steps\.confirm\.outputs\.status/)
-  assert.match(workflow,/CI_SHA: .*steps\.confirm\.outputs\.sha .*needs\.prepare\.outputs\.sha/)
-  for (const stage of ['plan','ci','run']) assert.ok(workflow.includes('run: node scripts/deploy/dispatch.mjs '+stage))
-  assert.equal((workflow.match(/ref: \$\{\{ github\.sha \}\}/g) ?? []).length,2)
-  assert.equal((workflow.match(/persist-credentials: false/g) ?? []).length,2)
-  assert.equal((workflow.match(/fetch-depth: 0/g) ?? []).length,2)
-  for (const [,action] of workflow.matchAll(/uses: (?!\.\/)(\S+)/g)) assert.match(action,/@[a-f0-9]{40}$/)
-  assert.doesNotMatch(workflow,/: write|upload-artifact|pull_request_target|cache: true/i)
-  for (const step of workflow.split(/\n      - /).filter(s=>s.includes('github.token')))
-    assert.match(step,/run: node scripts\/deploy\/dispatch.mjs (ci|run) --check-only/)
+test('M1.7 release script parses and guards catalog, version and login',async()=>{
+  const {execFileSync} = await import('node:child_process')
+  const script = workflow.split("<<'NODE'\n")[1].split('\n          NODE')[0]
+  execFileSync(process.execPath,['--check','--input-type=module'],{input:script,stdio:'pipe'})
+  const upload = script.indexOf("cli('versions','upload'")
+  const deploy = script.indexOf("cli('versions','deploy'")
+  assert.ok(upload>0 && deploy>upload)
+  assert.match(script.slice(0,upload),/assert\(await protectedSite\(\)/)
+  assert.match(script.slice(0,upload),/dist\/assets\/catalog\/directory\//)
+  assert.match(script.slice(upload,deploy),/--keep-vars/)
+  assert.match(script.slice(upload,deploy),/active\(\)===previous/)
+  assert.match(script.slice(deploy),/active\(\)===id && await protectedSite\(\)/)
+  assert.doesNotMatch(script,/\/d1\/|\/query|wrangler deploy|triggers deploy/)
 })
