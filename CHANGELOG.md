@@ -1,5 +1,9 @@
 # 变更记录
 
+## 2026-12-26 · 纯文档更新跳过生产审批
+
+- [PR #12](https://github.com/James-FE/Paper-Reading-Room/pull/12) 合入后，`main` 整次推送若只改动 `.md` 文件，Linux、Windows 和 Chromium 仍会执行，`release` 自动跳过。包含其他文件的推送和手动运行仍遵循[主站审批流程](docs/DEPLOY.md)。
+
 ## 2026-12-26 · M1.7.1 主站发布模块独立
 
 - [PR #11](https://github.com/James-FE/Paper-Reading-Room/pull/11) 将发布逻辑提取到 [publish.mjs](scripts/deploy/publish.mjs)。移除旧 E02 工具、测试和重复的生产工作流。CI 负责测试、审批、校验最新提交和注入密钥。
