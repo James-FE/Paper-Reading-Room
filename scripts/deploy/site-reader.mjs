@@ -16,35 +16,50 @@ async function list(get,path) {
   return result
 }
 
-// The domains API supports a service filter but may omit pagination.
-// Accept that shape only for a corroborated empty account. Never infer
-// empty zones or extend this exception to paginated Access inventories.
-function emptyDomains({result,result_info:info}) {
-  requireEvidence(Array.isArray(result) && result.length === 0)
-  if (info === undefined) return
-  requireEvidence(info && typeof info === 'object' && !Array.isArray(info))
-  for (const [key,value] of Object.entries(info)) {
-    if (key === 'page') requireEvidence(value === 1)
-    else if (key === 'count' || key === 'total_count') requireEvidence(value === 0)
-    else if (key === 'total_pages') requireEvidence(value === 0 || value === 1)
-    else if (key === 'per_page') requireEvidence(Number.isSafeInteger(value) && value > 0)
-    else requireEvidence(false)
-  }
+// Optional domain pagination never substitutes for a complete zone inventory.
+// Only fixed literals are emitted. No API errors or field values enter logs.
+function domainGuard(ok,scope,reason) {
+  if (ok) return
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.DEPLOY_TARGET === 'production')
+    console.log('Domain gate: '+scope+' / '+reason)
+  throw Error()
 }
 
 async function checkDomains(get,names,registered) {
   const path = '/workers/domains'
-  const reply = await get(path)
-  const info = reply.result_info
-  if (info && ['page','count','total_count','total_pages'].every(key=>Object.hasOwn(info,key))) {
-    const domains = await list(async()=>reply,path)
-    requireEvidence(domains.every(d=>typeof d.service === 'string' && !names.includes(d.service)))
-    return
+  async function read(url,scope) {
+    let reply
+    try { reply = await get(url) }
+    catch { domainGuard(false,scope,'envelope') }
+    const {result,result_info:info} = reply
+    const check = (ok,reason)=>domainGuard(ok,scope,reason)
+    check(Array.isArray(result),'not-array')
+    if (scope === 'account' && result.length) {
+      check(info && info.page === 1 && info.count === result.length &&
+        info.total_count === result.length && info.total_pages === 1,'nonempty-incomplete')
+      check(result.every(d=>d && typeof d.service === 'string' && !names.includes(d.service)),'service-conflict')
+      return true
+    }
+    check(result.length === 0,'nonempty-service')
+    if (info === undefined) return false
+    check(info && typeof info === 'object' && !Array.isArray(info),'metadata-type')
+    const zeroCounts = info.count === 0 && info.total_count === 0
+    for (const [key,value] of Object.entries(info)) {
+      if (key === 'page') check(value === 1 || (value === 0 && zeroCounts && info.total_pages === 0),'page')
+      else if (key === 'count' || key === 'total_count') check(value === 0,'count')
+      else if (key === 'total_pages') check(value === 0 || value === 1,'total-pages')
+      else if (key === 'per_page') check(Number.isSafeInteger(value) && (value > 0 ||
+        (value === 0 && zeroCounts && info.total_pages === 0)),'capacity')
+      else check(false,'unexpected-metadata')
+    }
+    // Zero pages with zero capacity do not prove completeness. Such an
+    // empty response still requires both filtered reads and live empty zones.
+    return info.page === 1 && zeroCounts && [0,1].includes(info.total_pages) && info.per_page !== 0
   }
-  emptyDomains(reply)
-  requireEvidence(equal(registered,[]))
-  for (const name of names) emptyDomains(await get(path+'?service='+encodeURIComponent(name)))
-  // The caller still requires a complete live zone list identical to registered.
+  if (await read(path,'account')) return
+  domainGuard(equal(registered,[]),'account','registered-zones')
+  await read(path+'?service='+encodeURIComponent(names[0]),'primary')
+  await read(path+'?service='+encodeURIComponent(names[1]),'catalog')
 }
 
 async function checkAccess(get,r) {
