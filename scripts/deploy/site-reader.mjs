@@ -16,6 +16,37 @@ async function list(get,path) {
   return result
 }
 
+// The domains API supports a service filter but may omit pagination.
+// Accept that shape only for a corroborated empty account. Never infer
+// empty zones or extend this exception to paginated Access inventories.
+function emptyDomains({result,result_info:info}) {
+  requireEvidence(Array.isArray(result) && result.length === 0)
+  if (info === undefined) return
+  requireEvidence(info && typeof info === 'object' && !Array.isArray(info))
+  for (const [key,value] of Object.entries(info)) {
+    if (key === 'page') requireEvidence(value === 1)
+    else if (key === 'count' || key === 'total_count') requireEvidence(value === 0)
+    else if (key === 'total_pages') requireEvidence(value === 0 || value === 1)
+    else if (key === 'per_page') requireEvidence(Number.isSafeInteger(value) && value > 0)
+    else requireEvidence(false)
+  }
+}
+
+async function checkDomains(get,names,registered) {
+  const path = '/workers/domains'
+  const reply = await get(path)
+  const info = reply.result_info
+  if (info && ['page','count','total_count','total_pages'].every(key=>Object.hasOwn(info,key))) {
+    const domains = await list(async()=>reply,path)
+    requireEvidence(domains.every(d=>typeof d.service === 'string' && !names.includes(d.service)))
+    return
+  }
+  emptyDomains(reply)
+  requireEvidence(equal(registered,[]))
+  for (const name of names) emptyDomains(await get(path+'?service='+encodeURIComponent(name)))
+  // The caller still requires a complete live zone list identical to registered.
+}
+
 async function checkAccess(get,r) {
   const apps = await list(get,'/access/apps')
   const app = apps.find(a=>a.id === r.accessApp)
@@ -122,8 +153,7 @@ export async function readSite(r,token,request = fetch) {
     const domain = config.name+'.'+subdomain+'.workers.dev'
     requireEvidence(typeof subdomain === 'string' && domain === r.domain)
     const names = [config.name,catalog]
-    const domains = await list(get,'/workers/domains')
-    requireEvidence(domains.every(d=>typeof d.service === 'string' && !names.includes(d.service)))
+    await checkDomains(get,names,r.zones)
     const zones = await list(api,'/zones?account.id='+account)
     requireEvidence(equal(zones.map(z=>z.id).sort(),[...r.zones].sort()))
     for (const zone of zones) {
