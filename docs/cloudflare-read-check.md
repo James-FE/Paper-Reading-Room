@@ -1,6 +1,6 @@
 # Cloudflare 只读检查接入清单
 
-工作流固定为 `DEPLOY_TARGET=simulation`，生产步骤未启用，也未绑定受保护环境或 Secrets。CLI 不提供 Cloudflare 请求接口，单改变量无法联网。生产适配器只接受 `check`，拒绝发布。以下各项须经所有者另行授权。不要把真实值放进仓库、手动输入、模拟变量或工作流输出。
+手动工作流固定为 `production` 和 `check`，不提供发布选项。仅 main 上的仓库所有者首次运行可进入受保护的计划与核验任务。CLI 仅在指定工作流显式传入 `--check-only` 时启用生产适配器。计划与 CI 阶段禁止 Cloudflare 请求，只有最后一步映射三个环境密钥。L0 跳过全部线上读取，L1 需同 SHA 的 CI 通过及环境审核，其他级别停止。禁止将真实配置、记录、书签或令牌写入仓库和日志。
 
 ## 受保护的 production 环境
 
@@ -17,11 +17,11 @@
 | `catalogVersion`、`directory` | 私有目录 Worker 活动 UUID 与经核对的目录索引文件 SHA-256 |
 | `config` | 严格按[配置结构](../cloudflare/wrangler.example.json)填写主站名、固定入口、兼容日期、主站子域开启、预览关闭、唯一 DB 名称和 UUID、唯一 ASSETS 服务名。不要附加钩子或路由 |
 
-## E02 只读演练前
+## E02 只读演练
 
 1. 待 E01 完成且获得明确只读授权，再审查接线变更。计划和核验任务须绑定 production 并使用同一受控基线，固定目标和 check 模式。仅最终只读步骤映射三个 Secrets，显式接入只读请求接口。禁用调试、缓存和产物上传。验证 L0 跳过和已审核 L1 通过 CI 后仅检查。没有合适目标时保留待验证状态。
 2. 在核验任务的无凭据步骤预置可信官方 Wrangler 到 `$RUNNER_TEMP/node_modules/wrangler`。普通 Linux CI 已按[唯一版本配置](../scripts/deploy/toolchain.mjs)独立安装并运行 `node --test tests/deploy-wrangler.mjs`，使用虚构绑定。CI 与手动工作流的临时目录不共享。升级须人工复核包来源、完整性、兼容日期和 CLI 输出，禁止追踪 latest。
-3. [本地试构建](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)只接受固定参数和 `--dry-run --outdir`。临时目录仅复制散列一致的入口、Worker 与受限配置，隔离凭据并[禁用遥测](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/)。由运行环境限制子进程出网。检查单个 JS 模块、语法、身份校验及目录标记，计算输出散列。此检查不能证明代码语义等价。
+3. [本地试构建](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)只接受固定参数和 `--dry-run --outdir`。临时目录仅复制散列一致的入口、Worker 与受限配置，隔离凭据并[禁用遥测](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/)。生产试构建通过 Linux unshare 隔离子进程网络，无法隔离则停止。检查单个 JS 模块、语法、身份校验及目录标记，计算输出散列。此检查不能证明代码语义等价。
 
 ## 证据范围
 

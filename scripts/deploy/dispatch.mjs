@@ -23,7 +23,22 @@ export function actionResult(target,result,profile) {
   return {code:success ? 0 : 1,output:'status='+state+'\n',report:summary(target,result,profile)}
 }
 
-// The CLI intentionally supplies no Cloudflare transport until owner authorization.
+// Only the protected workflow opts in. No network transport for planning or CI.
+export function readTransport(stage,send = fetch) {
+  return async (url,options) => {
+    const u = new URL(url)
+    const {method,redirect,body} = options
+    if (stage !== 'run' || u.origin !== 'https://api.cloudflare.com' || u.username || u.password ||
+        !u.pathname.startsWith('/client/v4/') || redirect !== 'error') throw Error()
+    if (method === 'POST') {
+      if (!/^\/client\/v4\/accounts\/[a-f0-9]{32}\/d1\/database\/[a-f0-9-]{36}\/query$/.test(u.pathname) || u.search) throw Error()
+      const {sql} = JSON.parse(body)
+      if (typeof sql !== 'string' || !/^SELECT [^;]+$/.test(sql)) throw Error()
+    } else if (method !== 'GET' || body !== undefined) throw Error()
+    return send(url,options)
+  }
+}
+
 export async function dispatch(stage,env,get,cwd = process.cwd(),request) {
   try {
     const profile = env.DEPLOY_TARGET ?? 'simulation'
@@ -61,7 +76,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!response.ok) throw Error()
     return response.json()
   }
-  const result = await dispatch(process.argv[2],env,get)
+  const stage = process.argv[2]
+  const enabled = process.argv[3] === '--check-only' && env.DEPLOY_TARGET === 'production' &&
+    env.DEPLOY_MODE === 'check' && env.GITHUB_WORKFLOW_REF ===
+      'James-FE/Paper-Reading-Room/.github/workflows/deploy-production.yml@refs/heads/main' &&
+    env.RUNNER_DEBUG !== '1'
+  const result = await dispatch(stage,env,get,process.cwd(),enabled ? readTransport(stage) : undefined)
   const {code,output,report} = actionResult(env.GITHUB_SHA,result,env.DEPLOY_TARGET)
   appendFileSync(env.GITHUB_OUTPUT,output)
   if (report) appendFileSync(env.GITHUB_STEP_SUMMARY,report)
