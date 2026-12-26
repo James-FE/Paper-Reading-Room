@@ -1,4 +1,4 @@
-# 主站发布 · M1.7
+# 主站发布
 
 ## 日常更新
 
@@ -13,7 +13,11 @@
 - `CF_WORKER_DEPLOY_TOKEN` 用于读取部署状态和发布主站版本。优先限定为主站 Worker Editor，按有效期轮换。
 - `CF_CHECK_CONFIG` 复用已有设置。只读取 account、config、domain 和 directory。配置必须与 cloudflare/wrangler.example.json 替换 D1 ID 后一致。无需登记 Git 基线或修改 review。更换目录时须先独立部署并验证目录及其索引，再同步 directory。
 
-工作流不依赖旧版只读令牌、DEPLOY_BASELINE、风险分类器或历史构建比对。旧版 E02 工具仅作可选参考。更新目录、数据结构、身份或备份逻辑时单独审核，不把这些操作塞进主站发布。
+## 维护与验证
+
+在 [CI 工作流](../.github/workflows/ci.yml) 中维护测试、审批条件、提交校验和密钥注入。只有通过审批且提交仍为 main 最新版本时，才调用 [publish.mjs](../scripts/deploy/publish.mjs)。更新目录、数据结构、身份或备份逻辑时单独审核。
+
+运行 `node --test tests/deploy-publish.test.mjs` 可用虚构配置测试发布流程。Linux CI 使用 Wrangler 4.177.0 和随机 D1 ID 执行 `versions upload --dry-run`，校验生成的入口文件。不要用真实凭据在本地运行发布命令。
 
 ## 错误和回退
 
