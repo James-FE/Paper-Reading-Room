@@ -99,7 +99,7 @@ flowchart LR
 
 ## 开发与维护
 
-本文介绍 `main` 功能。推送和 PR 均运行 Linux、Windows、Chromium 检查。仓库所有者推送到最新 `main` 或手动发起新 CI 后，需在 `production` 批准一次才会发布主站。查看 [CI 记录](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml) 中的 `release` 摘要确认实际上线版本。工作空间预览和 [GitHub Release 下载包](https://github.com/James-FE/Paper-Reading-Room/releases) 各自独立。
+本文介绍 `main` 功能。推送和 PR 均运行 Linux、Windows、Chromium 检查。只改 `.md` 的推送自动跳过生产审批。仓库所有者向 `main` 推送其他改动或手动发起主站 CI 后，需在 `production` 批准一次才会发布主站。查看 [CI 记录](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml) 中的 `release` 摘要确认实际上线版本。工作空间预览和 [GitHub Release 下载包](https://github.com/James-FE/Paper-Reading-Room/releases) 各自独立。
 
 | 任务 | 入口 |
 | --- | --- |

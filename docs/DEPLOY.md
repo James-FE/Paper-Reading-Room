@@ -16,7 +16,7 @@
 
 | 改动 | 该做什么 |
 | --- | --- |
-| 纯文档、测试 | 核对差异和 CI 即可。工作流没有路径过滤，合入 main 也可能等待审批。无需上线时不批准，可拒绝对应的待发布任务。 |
+| 纯 Markdown 文档 | 整次推送只改 `.md` 文件（含子目录，忽略大小写）时，三项检查照常运行，`release` 自动跳过。混合提交、测试代码和手动运行保留原审批规则。 |
 | 界面、主站 API、发布工具，且目录与表结构不变 | 走下方主站流程。只改发布工具时，按需求决定是否实发验证。 |
 | 新会议、论文、导读、分片或编译规则影响目录 | 对照构建产物 `dist/assets/catalog/directory/`。索引变了，先按[目录升级](CLOUDFLARE.md#静态资源升级)单独发布并验证私有目录，再同步配置里的 `directory`。仅批准主站无法上传论文。 |
 | SQL 迁移、身份策略、备份服务 | 另列影响、回退办法和授权范围。分别看[数据库](DATABASE.md)、[个人部署](CLOUDFLARE.md)、[每周备份](../onedrive-worker/OPERATIONS.md)。主站任务不处理这些变更。 |
@@ -48,7 +48,7 @@
 ## 维护发布模块时再读
 
 - **调度归 CI**。push、PR 和手动运行都会测试。Linux 用虚构 D1 绑定做 Wrangler 4.177.0 试构建。生产任务只接受仓库所有者在 `main` 上发起的 push 或手动运行，要求触发人一致且 `run_attempt == 1`。审批后检出指定 SHA、无生产凭据构建，再检查远端 `main` 是否仍指向该 SHA。
-- **密钥只给最后一步**。保留 `production` 的分支和审核人限制。`CF_CHECK_CONFIG` 映射到 `SITE_SETTINGS`，含 `account/config/domain/directory`。配置须与替换 D1 占位符后的[模板](../cloudflare/wrangler.example.json)一致。`CF_WORKER_DEPLOY_TOKEN` 映射到 `CLOUDFLARE_API_TOKEN`，按有效期轮换，权限限主站。不要贴出值、在本机用真凭据试跑或向测试传递密钥。
+- **密钥只给最后一步**。保留 `production` 的分支和审核人限制。`CF_CHECK_CONFIG` 映射到 `SITE_SETTINGS`，含 `account/config/domain/directory`。配置须与替换 D1 占位符后的[模板](../cloudflare/wrangler.example.json)一致。`CF_WORKER_DEPLOY_TOKEN` 映射到 `CLOUDFLARE_API_TOKEN`，权限限主站。轮换时按新到期日更新个人提醒，建议提前一周。不要贴出值、在本机用真凭据试跑或向测试传递密钥。
 - **发布归模块**。`node scripts/deploy/publish.mjs` 检查绑定、域名及本地目录索引，读取独占 100% 流量的旧版本并检查匿名首页跳转。用 `versions upload --keep-vars` 上传，确认新 ID 有效且旧版本仍在线，再按新 ID 切换 100% 流量。每隔 3 秒复核，最多 6 次。模块不查询 D1，不修改 Access、域名、目录或备份。修改后用 `node --test tests/deploy-publish.test.mjs` 和模拟输入验证。
 - **旧流程已退役**。无需 E02 分级、基线登记、历史构建比对、全量读库或第二次审批。不要恢复旧的可复用生产工作流。`CF_CHECK_CONFIG` 沿用原名。
 
@@ -56,5 +56,5 @@
 
 - 日常先看发布摘要，再按改动抽查。匿名首页跳转只能证明登录挑战存在。登录后的搜索、跨届续读、同步要单独验证，写入测试放在本机模拟库。
 - 若用户要求核验现有数据和备份，在批准前记录主站绑定、备份版本及定时计划，按[只读核对](DATABASE.md#只读核对)获取三表计数和历史最大版本。切流后比对，结果只留内存。计数一致不能证明逐行相同，定时计划正常不能证明备份已恢复成功。有差异先查并发阅读或同步。
-- 审批后没有发布时，先查触发人、分支、运行次数和 SHA。密钥缺失查环境映射，目录不符查索引，登录检查失败查 Access。不要跳过校验。
+- 若代码待发布期间 main 又合入纯文档，旧运行的 SHA 已过期。获准后从最新 main 手动新建 CI。其他未发布情况先查触发人、分支、运行次数和 SHA。密钥缺失查环境映射，目录不符查索引，登录检查失败查 Access。不要跳过校验。
 - 若出现 `Verification incomplete`、超时或切流后失败，**先查 Cloudflare → 主站 → Deployments 的实际版本和流量**。已切换就先核验，别重复写入。需要回退时核对上一版本和对应目录，经确认后回退主站。数据库恢复另行决定。修复后使用新的 main 推送或在 main 上新建 CI 运行，旧运行的 Re-run 不会发布。
