@@ -305,3 +305,33 @@ test('production blocks API denial and active version drift without printing the
   assert.equal(drift.status,'BLOCKED')
   assert.doesNotMatch(JSON.stringify([drift,denied]),/private-marker|fixture-|sample@|bookmark/)
 })
+
+test('E02 unpaged domains require empty account, both service queries and complete empty zones',async()=>{
+  const base = '/workers/domains', site = base+'?service=reader', catalog = base+'?service=catalog'
+  const zones = '/zones?account.id='+account
+  function sample() {
+    const s = siteFixture(), r = s.routes
+    r[base] = {result:[]}
+    r[site] = {result:[],result_info:{count:0}}
+    r[catalog] = {result:[]}
+    r[zones] = {result:[],result_info:{page:1,count:0,total_count:0,total_pages:0}}
+    return {...s,check:()=>readSite({...registration,zones:[]},'fixture-site',s.request)}
+  }
+  const valid = sample()
+  assert.equal((await valid.check()).directory,directory)
+  for(const path of [base,site,catalog]) assert.equal(valid.calls.filter(c=>c.url===root+path).length,1)
+  await assert.rejects(sample().read())
+  for (const change of [
+    r=>{delete r[site]}, r=>{delete r[catalog]}, r=>{delete r[zones].result_info},
+    r=>{r[base].result=[{service:'other'}]}, r=>{r[site].result=[{service:'reader'}]},
+    r=>{r[catalog].result=[{service:'catalog'}]}, r=>{r[site].result_info.total_count=1},
+    r=>{r[base].result_info={total_pages:null}}, r=>{r[base].result_info={cursor:'more'}},
+    r=>{r[zones].result_info.total_pages=2}, r=>{r[zones].result_info.total_count=1},
+    r=>{r[zones]={result:[{id:zone}],result_info:{page:1,count:1,total_count:1,total_pages:1}}},
+    r=>{delete r['/access/apps'].result_info}
+  ]) {
+    const s = sample()
+    change(s.routes)
+    await assert.rejects(s.check())
+  }
+})
