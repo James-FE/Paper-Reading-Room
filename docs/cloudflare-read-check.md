@@ -21,7 +21,7 @@
 
 1. 待 E01 完成且获得明确只读授权，再审查接线变更。计划和核验任务须绑定 production 并使用同一受控基线，固定目标和 check 模式。仅最终只读步骤映射三个 Secrets，显式接入只读请求接口。禁用调试、缓存和产物上传。验证 L0 跳过和已审核 L1 通过 CI 后仅检查。没有合适目标时保留待验证状态。
 2. 在核验任务的无凭据步骤预置可信官方 Wrangler 到 `$RUNNER_TEMP/node_modules/wrangler`。普通 Linux CI 已按[唯一版本配置](../scripts/deploy/toolchain.mjs)独立安装并运行 `node --test tests/deploy-wrangler.mjs`，使用虚构绑定。CI 与手动工作流的临时目录不共享。升级须人工复核包来源、完整性、兼容日期和 CLI 输出，禁止追踪 latest。
-3. [本地试构建](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)只接受固定参数和 `--dry-run --outdir`。临时目录仅复制散列一致的入口、Worker 与受限配置，隔离凭据并[禁用遥测](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/)。生产试构建通过 Linux unshare 隔离子进程网络，无法隔离则停止。检查单个 JS 模块、语法、身份校验及目录标记，计算输出散列。此检查不能证明代码语义等价。
+3. [本地试构建](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)只接受固定参数和 `--dry-run --outdir`。临时目录仅复制散列一致的入口、Worker 与受限配置，隔离凭据并[禁用遥测](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/)。Linux CI 与生产试构建均通过 Python 3 和 libseccomp 对 Wrangler 进程及其子进程限制网络。只允许本地 Unix 套接字，禁用 io_uring，启动前自检 IPv4 与 IPv6 套接字均被拒绝，隔离失败即停止。阻止时仅记录预定义阶段名和可用的 HTTP 状态码，不输出任何请求或响应内容。检查单个 JS 模块、语法、身份校验及目录标记，计算输出散列。此检查不能证明代码语义等价。
 
 ## 证据范围
 
