@@ -9,21 +9,22 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile, ZIP_DEFLATED
 
 FILES = (
-    "report.md",
+    "summary.md",
+    "migration.md",
+    "cleanup.md",
     "comparison.md",
-    "results.json",
     "results.csv",
-    "candidates.csv",
-    "reproduction-plans.md",
-    "hardware.md",
-    "experiment.md",
-    "experiment-metrics.json",
-    "experiment.log",
+    "results.json",
 )
 
 
 def summary(rows):
+    manifests = [r["code"].get("dependencies") for r in rows]
     return {
+        "已发现依赖文件": sum(
+            isinstance(m, dict) and (m.get("status") == "yes" or "packages" in m) for m in manifests
+        ),
+        "已提取依赖清单": sum(isinstance(m, dict) and "packages" in m for m in manifests),
         "公开全文": sum(r["fulltext"]["status"] == "ok" for r in rows),
         "官方代码（含部分）": sum(
             r["code"]["status"] in ("官方代码已公开", "官方代码部分公开") for r in rows
@@ -87,10 +88,13 @@ def save_csv(path, records, headings):
         writer = csv.writer(f)
         writer.writerow(headings)
         for r in records:
+            for key, value in r.items():
+                if isinstance(value, (list, tuple, dict, set)):
+                    raise TypeError(f"Expected scalar CSV field: {key}")
             writer.writerow(
                 [
                     "'" + s if isinstance(s, str) and s.lstrip().startswith(("=", "+", "-", "@")) else s
-                    for s in r.values()
+                    for s in (r[key] for key in headings)
                 ]
             )
 
@@ -159,19 +163,19 @@ def candidate(r):
 
 
 def compare(out, rows):
-    path = out / "baseline-a3/results.json"
+    path = out / "baseline-a4/results.json"
     if not path.exists():
         return
     old = {r["doi"]: r for r in json.loads(path.read_bytes())}
     if set(old) != {r["doi"] for r in rows}:
         raise ValueError("DOI sets differ")
-    lines = ["# M1.8-A3 → A4", "", "|按论文去重|A3|A4|变化|", "|---|---:|---:|---:|"]
+    lines = ["# M1.8-A4 → A4.1", "", "|按论文去重|A4|A4.1|变化|", "|---|---:|---:|---:|"]
     before = summary(list(old.values()))
     for k, v in summary(rows).items():
         lines.append(f"|{k}|{before[k]}|{v}|{v - before[k]:+}|")
     lines += [
         "",
-        "输入核查与分阶段训练仅计结构化记录。A3 未单列，表内 0 表示没有该结构。风险口径扩展至权重加载降级及本地模块缺失。公开清单与程序输入兼容性分开统计。",
+        "A4 按依赖字段中保留的清单统计。A4.1 以文件树记录存在性和路径，仅对成功解析的根目录 requirements.txt 统计声明数量。未解析记为 unknown。",
         "",
         "## 分组变化",
         "",
@@ -188,8 +192,27 @@ def compare(out, rows):
         "",
         "默认直接读取依赖清单。静态证据只反映已检查的源码路径，不证明模型已加载或数据已通过验证。",
     ]
-    if (out / "costs-a4.md").exists():
-        lines += ["", (out / "costs-a4.md").read_text(encoding="utf-8-sig")]
+
+    def declarations(records):
+        return {
+            (m["url"], pkg)
+            for rec in records
+            if isinstance(m := rec["code"].get("dependencies"), dict)
+            for pkg in m.get("packages", [])
+        }
+
+    prior, current = declarations(old.values()), declarations(rows)
+    lines += [
+        "",
+        "## 依赖核对",
+        "",
+        f"按清单 URL 和声明原文去重，A4 共 {len(prior)} 条，A4.1 共 {len(current)} 条，新增 {len(current - prior)} 条，缺失 {len(prior - current)} 条。",
+        "",
+    ]
+    for row in rows:
+        dep = row["code"]["dependencies"]
+        if dep["paths"] and old[row["doi"]]["code"]["dependencies"] == "unknown":
+            lines.append(f"- {row['code']['url']} · {merge(dep['paths'])}")
     (out / "comparison.md").write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
@@ -268,7 +291,7 @@ def report(rows, folder, logs, elapsed, label, out):
     compare(out, rows)
     plans(out, choices)
     lines = [
-        f"# M1.8-A4 · {label} · {len(rows)} 篇",
+        f"# M1.8-A4.1 · {label} · {len(rows)} 篇",
         "",
         "A 类表示优先核查，B 类有部分线索，C 类存在直接阻断证据，D 类信息不足。采集工具不执行训练。独立实验的运行结果见 experiment.md。",
         "",
@@ -323,13 +346,13 @@ def report(rows, folder, logs, elapsed, label, out):
         "",
         f"共缓存 {len(files)} 个响应，{sum(f.stat().st_size for f in files) / 2**20:.2f} MiB。本次命令至导出约 {elapsed:.1f} 秒。没有付费或模型 API 调用。",
     ]
-    previous = out / "baseline-a3" / "cache"
+    previous = out / "baseline-a4" / "cache"
     if previous.exists():
         fresh = [f for f in files if not (previous / f.relative_to(root)).exists()]
         lines.append(
             f"新增缓存 {len(fresh)} 个响应，{sum(f.stat().st_size for f in fresh) / 2**20:.2f} MiB。基线 PDF {len(list(previous.rglob('*.pdf')))} 份。新增 PDF {sum(f.suffix == '.pdf' for f in fresh)} 份。"
         )
-    notes = out / "review-a4.md"
+    notes = out / "review-a4.1.md"
     if notes.exists():
         lines += ["", notes.read_text(encoding="utf-8-sig")]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf8")
@@ -346,6 +369,6 @@ def package(out):
         ):
             raise ValueError("Review sensitive content in " + name)
         contents[name] = data
-    with ZipFile(out / "M1.8-A4-review.zip", "w", ZIP_DEFLATED) as z:
+    with ZipFile(out / "M1.8-A4.1-review.zip", "w", ZIP_DEFLATED) as z:
         for name, data in contents.items():
             z.writestr(name, data)

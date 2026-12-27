@@ -235,6 +235,69 @@ class Audit(unittest.TestCase):
             self.assertEqual(retry.get(url), b"data")
             self.assertEqual(Cache(Path(d), True).get(url), b"data")
 
+    def test_dependency_discovery_without_parsing(self):
+        for path in (
+            "pyproject.toml",
+            "environment.yml",
+            "environment.yaml",
+            "src/requirements.txt",
+            "src/setup.py",
+            "a/b/Pipfile",
+        ):
+            with self.subTest(path=path):
+                r = row(LINK, paths=[path, "setupXpy"])
+                self.assertEqual(r["code"]["dependencies"], {"status": "yes", "paths": [path]})
+                self.assertEqual(r["code"]["evidence"]["dependencies"]["snippet"], path)
+                from collect import spreadsheet
+
+                rec = spreadsheet(r)
+                self.assertEqual(rec["依赖文件状态"], "已发现")
+                self.assertEqual(rec["依赖文件路径"], path)
+                self.assertEqual(rec["已提取依赖数量"], UNKNOWN)
+
+    def test_dependency_export(self):
+        from collect import spreadsheet
+
+        p = dict(doi="10.1234/test", title="Test", abstract=LINK, zh="测试")
+        repo = ("", "", {"url": "https://example.org/requirements.txt", "packages": ["a", "b"]})
+        r = analyze(
+            p,
+            dict(pages=[], status=UNKNOWN),
+            b"",
+            {},
+            "2026-01-01",
+            (["requirements.txt", "sub/requirements-dev.txt"], "tree"),
+            repository=repo,
+        )
+        self.assertEqual(r["code"]["dependencies"]["packages"], ["a", "b"])
+        data = spreadsheet(r)
+        self.assertEqual(data["已提取依赖数量"], 2)
+        self.assertEqual(data["依赖文件路径"], "requirements.txt | sub/requirements-dev.txt")
+        self.assertNotIn("依赖文件", data)
+        self.assertTrue(all(isinstance(v, (str, int, float)) for v in data.values()))
+        self.assertEqual(spreadsheet(row(""))["依赖文件状态"], UNKNOWN)
+
+    def test_runtime_location(self):
+        from collect import runtime_home
+        from unittest.mock import patch
+        import os
+
+        with patch.dict(os.environ, {"PAPER_TOOLKIT_HOME": ""}):
+            self.assertEqual(runtime_home(), (Path.home() / "Paper-Toolkit").resolve())
+        with patch.dict(os.environ, {"PAPER_TOOLKIT_HOME": str(Path.home() / "other")}):
+            self.assertEqual(runtime_home(), (Path.home() / "other").resolve())
+        with patch.dict(os.environ, {"PAPER_TOOLKIT_HOME": "relative"}):
+            with self.assertRaises(ValueError):
+                runtime_home()
+
+    def test_csv_rejects_nested_cells(self):
+        from report import save_csv
+
+        with tempfile.TemporaryDirectory() as folder:
+            for value in ({"status": "yes"}, ["req.txt"]):
+                with self.assertRaises(TypeError):
+                    save_csv(Path(folder) / "out.csv", [dict(field=value)], ["field"])
+
     def test_export(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)

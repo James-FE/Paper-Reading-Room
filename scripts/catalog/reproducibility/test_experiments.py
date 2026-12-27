@@ -173,12 +173,12 @@ class Second:
 
         with tempfile.TemporaryDirectory() as root:
             d = Path(root)
-            for f in [*FILES, "secret.pdf", "cache.json"]:
+            for f in [*FILES, "secret.pdf", "cache.json", "experiment.log", "experiment-metrics.json"]:
                 (d / f).write_text(json.dumps({}))
             package(d)
-            with ZipFile(d / "M1.8-A4-review.zip") as z:
-                self.assertEqual(len(z.namelist()), 10)
+            with ZipFile(d / "M1.8-A4.1-review.zip") as z:
+                self.assertEqual(len(z.namelist()), 6)
                 self.assertEqual(set(z.namelist()), set(FILES))
-            (d / "experiment.log").write_text("person@example.org")
+            (d / "summary.md").write_text("person@example.org")
             with self.assertRaises(ValueError):
                 package(d)

@@ -1,5 +1,10 @@
 # 变更记录
 
+## 2026-12-27 · M1.8-A4.1 本地科研工具独立运行
+
+- [论文采集](scripts/catalog/reproducibility/README.md) 使用仓库外的科研目录。依赖文件存在性、相对路径和已解析声明分开记录，CSV 分列展示。
+- [本地实验助手](scripts/local-experiments/README.md) 提供独立的阶段计时与显存测量。网站构建、运行与部署不调用科研工具。
+
 ## 2026-12-26 · 纯文档更新跳过生产审批
 
 - [PR #12](https://github.com/James-FE/Paper-Reading-Room/pull/12) 合入后，`main` 整次推送若只改动 `.md` 文件，Linux、Windows 和 Chromium 仍会执行，`release` 自动跳过。包含其他文件的推送和手动运行仍遵循[主站审批流程](docs/DEPLOY.md)。

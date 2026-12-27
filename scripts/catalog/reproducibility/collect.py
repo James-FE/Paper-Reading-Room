@@ -10,6 +10,7 @@ import html
 import io
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -29,6 +30,14 @@ from evidence import EXTRA, attribution, dataset, efficiency_table, evaluate
 ROOT = Path(__file__).resolve().parents[3]
 UNKNOWN = "unknown"
 logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+
+def runtime_home():
+    configured = os.environ.get("PAPER_TOOLKIT_HOME")
+    home = Path(configured).expanduser() if configured else Path.home() / "Paper-Toolkit"
+    if not home.is_absolute() or home.resolve().is_relative_to(ROOT):
+        raise ValueError("Set PAPER_TOOLKIT_HOME to an absolute directory outside the repository")
+    return home.resolve()
 
 
 def papers(collection, subject):
@@ -423,6 +432,7 @@ HW = {
 def repo_info(link, raw, claim, tree=([], None)):
     fields = "accessible readme training evaluation dependencies preprocessing weights license instructions".split()
     code = dict.fromkeys(fields, UNKNOWN)
+    code["dependency_paths"] = []
     code.update(url=link, platform=urlsplit(link).hostname or UNKNOWN, evidence={})
     if claim:
         code["evidence"]["url"] = claim
@@ -444,22 +454,21 @@ def repo_info(link, raw, claim, tree=([], None)):
     paths.update(files)
     for field, pattern in {
         "readme": r"readme(?:\.\w+)?",
-        "dependencies": r"(?:requirements.*\.txt|environment\.ya?ml|pyproject.toml|setup.py|Pipfile)",
+        "dependencies": r"(?:requirements.*\.txt|environment\.ya?ml|pyproject\.toml|setup\.py|Pipfile)",
         "preprocessing": r"(?:preprocess|prepare_data|process_data)[\w.-]*\.(?:py|sh)",
         "license": r"licen[cs]e(?:\.\w+)?",
         "weights": r".+\.(?:pth|ckpt|safetensors)",
     }.items():
-        match = next(
-            (
-                s
-                for s in sorted(paths)
-                if re.fullmatch(pattern, s.split("/")[-1], re.I)
-                and (field not in ("license", "readme") or "/" not in s)
-            ),
-            None,
-        )
-        if match:
-            mark(field, match, source=api if match in files else link)
+        matches = [
+            s
+            for s in sorted(paths)
+            if re.fullmatch(pattern, s.split("/")[-1], re.I)
+            and (field not in ("license", "readme") or "/" not in s)
+        ]
+        if field == "dependencies":
+            code["dependency_paths"] = matches
+        if matches:
+            mark(field, matches[0], source=api if matches[0] in files else link)
     for field, pattern in {
         "weights": r"download (?:the )?(?:pre.?trained (?:weights|models)|checkpoints)",
         "instructions": r"(?:download (?:the )?(?:data|dataset)|datasets? (?:are |is )?available (?:at|here|from))",
@@ -636,7 +645,7 @@ def analyze(
     )
     software = dict(software)
     code["somef"] = software.pop("somef", UNKNOWN)
-    code["dependencies"] = software or UNKNOWN
+    code["dependencies"] = dict(software, status=code["dependencies"], paths=code.pop("dependency_paths"))
     inspect_sources(entry_cache, tree[1], code, paths, experiments, used, offline)
     for measurement in experiments["measurements"]:
         if measurement["epoch_time"] != UNKNOWN:
@@ -766,6 +775,7 @@ def names(row):
 
 def spreadsheet(r):
     code = r["code"]
+    deps = code["dependencies"]
     return {
         "论文标题": r["title"],
         "中文标题": r["zh"],
@@ -793,7 +803,9 @@ def spreadsheet(r):
         "代码公开状态": code["status"],
         "训练脚本状态": code["training"],
         "评估脚本": code["evaluation"],
-        "依赖文件": code["dependencies"],
+        "依赖文件状态": "已发现" if deps["status"] == "yes" else UNKNOWN,
+        "依赖文件路径": join(deps["paths"]),
+        "已提取依赖数量": len(deps["packages"]) if "packages" in deps else UNKNOWN,
         "许可证文件": code["license"],
         "数据集名称": names(r),
         "数据可获得性": join(d["name"] + " " + d["availability"] for d in r["datasets"]),
@@ -854,11 +866,14 @@ def main():
         cli.error("Expected a positive limit and simple catalog keys")
     all_rows = papers(args.collection, args.subject)
     selected = all_rows[: args.limit]
-    folder = ROOT / "private" / "reproducibility" / label
+    try:
+        folder = runtime_home() / "reproducibility" / label
+    except ValueError as exc:
+        cli.error(str(exc))
     if args.snapshot and (not args.offline or args.limit or (folder / "offline.json").exists()):
         cli.error("Snapshot requires full offline mode and no existing offline.json")
-    if args.package and (args.limit or not (folder / "baseline-a3" / "results.json").exists()):
-        cli.error("Review ZIP requires a full run and baseline-a3/results.json")
+    if args.package and (args.limit or not (folder / "baseline-a4" / "results.json").exists()):
+        cli.error("Review ZIP requires a full run and baseline-a4/results.json")
     root = folder / "cache"
     cache = Cache(root, False) if args.offline else acquire(selected, folder, args.retry_failed, args.enrich)
     sources = Cache(root / "sources", args.retry_failed)
