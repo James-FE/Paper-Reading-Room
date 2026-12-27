@@ -345,7 +345,8 @@ ALIASES = {
             "GIFT-Eval",
         ]
     },
-    "Electricity": r"Electricity|ECL",
+    "Electricity": r"Electricity(?![- ]Price)|ECL",
+    "EPF": r"Electricity[- ]Price Forecasting|EPF",
     "Exchange Rate": r"Exchange[- ]?Rate|Exchange",
     "ILI": r"ILI|Illness|Influenza.like Illness",
     "Solar": r"Solar(?:[- ]Energy)?",

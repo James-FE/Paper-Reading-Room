@@ -73,6 +73,11 @@ class Audit(unittest.TestCase):
         self.assertIn("industrial", r["signals"])
         self.assertNotIn("private", r["signals"])
 
+    def test_price_forecasting_is_not_load_forecasting(self):
+        r = row("We use the Electricity Price Forecasting (EPF) benchmark.", public={"Electricity": {}})
+        self.assertEqual([d["name"] for d in r["datasets"]], ["EPF"])
+        self.assertEqual(r["datasets"][0]["availability"], UNKNOWN)
+
     def test_units_and_chart_ticks(self):
         r = row("40 60 GPU temperature. Training cost 12 GPU hours.")
         self.assertEqual(values(r, "gpu_count"), [])
