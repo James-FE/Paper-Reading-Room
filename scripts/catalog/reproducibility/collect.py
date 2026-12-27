@@ -1,7 +1,7 @@
 """Local, read-only paper audit. No model calls or execution of downloaded code."""
 
 import argparse
-import csv
+from report import report, package, save_csv
 import hashlib
 import html
 import io
@@ -19,6 +19,9 @@ from urllib.parse import urlencode, urlsplit
 
 import requests
 from pypdf import PdfReader
+
+from sources import inspect_entry, PDF_HOSTS, supplement, original_datasets, citation_files
+from evidence import EXTRA, attribution, dataset, efficiency_table, evaluate
 
 ROOT = Path(__file__).resolve().parents[3]
 UNKNOWN = "unknown"
@@ -76,7 +79,9 @@ class Cache:
 
     def get(self, url, pdf=False):
         host = urlsplit(url).hostname
-        if urlsplit(url).scheme != "https" or host not in {
+        if urlsplit(url).scheme != "https" or host not in PDF_HOSTS | {
+            "api.openalex.org",
+            "raw.githubusercontent.com",
             "arxiv.org",
             "export.arxiv.org",
             "api.semanticscholar.org",
@@ -172,6 +177,18 @@ def extract_pages(raw):
     return [page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages]
 
 
+def parse_pdf(raw):
+    proc = subprocess.run(
+        [sys.executable, "-B", str(Path(__file__).resolve()), "--parse-stdin"],
+        input=raw,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=90,
+        check=True,
+    )
+    return json.loads(proc.stdout)
+
+
 def fulltext(p, cache):
     reasons = []
     attempted = set()
@@ -188,17 +205,7 @@ def fulltext(p, cache):
             reasons.append("PDF unavailable")
             continue
         try:
-            proc = subprocess.run(
-                [sys.executable, "-B", str(Path(__file__).resolve()), "--parse-stdin"],
-                input=raw,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=90,
-            )
-            if proc.returncode:
-                reasons.append("PDF parse failed")
-                continue
-            pages = json.loads(proc.stdout)
+            pages = parse_pdf(raw)
         except Exception as e:
             reasons.append("parse " + type(e).__name__)
             continue
@@ -215,7 +222,7 @@ def clean(text):
 
 LINK = re.compile(r"https?://(?:www\.)?(github\.com|gitlab\.com|huggingface\.co)/([\w.-]+)/([\w.-]+)", re.I)
 CLAIM = re.compile(
-    r"\b(?:our (?:source |project )?(?:code|implementation|repository)|(?:source |the )?code (?:is |and |can |available|at|has |are |for (?:our|this) )|code\s*:|we (?:release|provide|publish|open.source)|implementation (?:is |can |available)|official implementation)",
+    r"\b(?:our (?:source |project )?(?:code|implementation|repository)|(?:source |the )?code (?:is |and |can |available|at|has |are |for (?:our|this) )|code\s*:|we (?:release|provide|publish|open.source) (?:our |the )?(?:code|implementation|repository)|(?:core )?implementation of (?:our|this) (?:method|model|work)|implementation (?:is |can |available)|official implementation)",
     re.I,
 )
 
@@ -255,7 +262,7 @@ def evidence(kind, url, page, text, match, level="inferred"):
     )
 
 
-def acquire(rows, folder, retry=False):
+def acquire(rows, folder, retry=False, enrich=False):
     cache = Cache(folder / "cache", retry)
     start = time.monotonic()
     clock = cache.folder / "elapsed"
@@ -263,10 +270,18 @@ def acquire(rows, folder, retry=False):
     for i, p in enumerate(rows, 1):
         path = cache.folder / (hashlib.sha256(p["doi"].encode()).hexdigest() + ".json")
         full = json.loads(path.read_bytes()) if path.exists() else None
+        extra = path.with_suffix(".oa.json")
+        previous = json.loads(extra.read_bytes()) if extra.exists() else None
+        if previous and previous["status"] == "ok":
+            full = previous
         if not full or (retry and full["status"] != "ok"):
             full = fulltext(p, cache)
             full["checked"] = date.today().isoformat()
             save(path, full)
+        if full["status"] != "ok" and enrich and (retry or not previous):
+            full = supplement(p, full, cache, parse_pdf)
+            full["checked"] = date.today().isoformat()
+            save(extra, full)
         link, _ = official(p, full)
         if urlsplit(link).hostname == "github.com":
             cache.get(link)
@@ -356,6 +371,20 @@ ALIASES = {
     "PEMS": r"PEMS(?![-_ ]?(?:BAY|D?\d))",
     "ETT": r"ETT(?![- ]?(?:h|m)\d)",
 }
+ALIASES.update({k: "ETT[-_ ]?" + k[3:] for k in ("ETTh1", "ETTh2", "ETTm1", "ETTm2")})
+ALIASES.update(
+    {
+        "ETTh": "ETT[-_ ]?h",
+        "ETTm": "ETT[-_ ]?m",
+        "Electricity": r"Electricity(?![- ]Price)|ECL|ElectricityLoadDiagrams",
+        "Weather": r"Weather|WTH",
+        "PhysioNet": "PhysioNet",
+        "USHCN": "USHCN",
+        "MIMIC-III": "MIMIC[- ]?III",
+        "ETT": r"ETT(?![-_ ]?[hm])",
+    }
+)
+del ALIASES["WTH"]
 DATA = {k: re.compile(r"\b(?:" + v + r")\b", re.I) for k, v in ALIASES.items()}
 SETUP = re.compile(
     r"\b(?:datasets?|benchmarks?|experimental setup|experiments?|implementation details|training details|computational cost|hardware|reproducibility|appendix)\b",
@@ -371,11 +400,12 @@ PUBLIC = re.compile(
 )
 GPU = r"(?:[AH](?:100|800|40|30|10G?)|[VT]100|T4|L40S?|RTX\s*(?:A?\d{4})(?:\s*Ti)?|B200|MI[23]00X)"
 HW = {
+    **EXTRA,
     "gpu": r"\b" + GPU + r"\b",
     "gpu_count": r"(?<![.\d])\b(single|one|two|four|eight|\d{1,2})\s*(?:[x×]\s*)?(?:NVIDIA\s*)?(?:Tesla\s*)?(?:"
     + GPU
     + r"|GPUs?(?![- ](?:hours?|temperature|memory|utilization|power|usage|time|days?)))\b",
-    "vram": GPU + r"[\s,(/-]*(?:GPUs?\s*)?(?:with\s*)?(\d{1,3}\s*G(?:i)?B)\b",
+    "vram": GPU + r"[\s,(/-]*(?:GPUs?\s*)?(?:with\s*)?(\d{1,5}\s*[MG]i?B)\b",
     "memory_used": r"GPU Memory\s*[<≤]\s*\d+\s*Gi?B usage|(?:peak (?:GPU )?memory (?:usage|consumption)|uses? (?:only )?)\s*(?:of|is|:)?\s*\d+(?:\.\d+)?\s*Gi?B(?: of GPU memory)?",
     "training_time": r"\b(?:training (?:time(?: of [\w-]+ is (?:therefore )?)?|takes?|requires?)|trained (?:for|in)|to train (?:for|in))\s*(?:(?:of|is|was|about|approximately|only|around|roughly|≈|:)\s*){0,3}\d+(?:\.\d+)?(?:[–-]\d+(?:\.\d+)?)?\s*(?:seconds?|minutes?|hours?|days?|hrs?|mins?|[hms])\b(?: per (?:epoch|step|iteration|model))?",
     "gpu_hours": r"\b\d+(?:\.\d+)?\s*GPU[- ]hours?\b",
@@ -384,7 +414,6 @@ HW = {
     "software": r"\b(?:PyTorch|TensorFlow|CUDA|Python|JAX|Keras)(?:\s*v?\d+(?:\.\d+){1,3})?\b",
     "commercial_api": r"\b(?:we (?:use|call|query)|requires?) (?:the )?(?:OpenAI|GPT-4\w*|Claude|Gemini) API\b",
     "special_hardware": r"\b(?:we use|run on|requires?) (?:a |an )?(?:TPU|FPGA|ASIC)\b",
-    "minimum": r"\b(?:minimum|required|requires at least) [^.;]{0,28}\d+\s*Gi?B (?:of )?(?:VRAM|GPU memory)\b",
 }
 
 
@@ -412,8 +441,6 @@ def repo_info(link, raw, claim, tree=([], None)):
     paths.update(files)
     for field, pattern in {
         "readme": r"readme(?:\.\w+)?",
-        "training": r"train(?:ing)?(?:[_-][\w.-]+)?\.(?:py|sh)",
-        "evaluation": r"(?:eval(?:uate)?|test)(?:[_-][\w.-]+)?\.(?:py|sh)",
         "dependencies": r"(?:requirements.*\.txt|environment\.ya?ml|pyproject.toml|setup.py|Pipfile)",
         "preprocessing": r"(?:preprocess|prepare_data|process_data)[\w.-]*\.(?:py|sh)",
         "license": r"licen[cs]e(?:\.\w+)?",
@@ -431,32 +458,26 @@ def repo_info(link, raw, claim, tree=([], None)):
         if match:
             mark(field, match, source=api if match in files else link)
     for field, pattern in {
-        "training": r"(?:train(?:ing)?\b.{0,65}(?:python|bash|sh) [\w./-]+\.(?:py|sh)|(?:python|bash|sh) [\w./-]*(?:train[\w.-]*\.(?:py|sh)|\.py.{0,50}--is_training 1))",
-        "evaluation": r"(?:eval(?:uation)?|testing)\b.{0,60}(?:python|bash|sh) [\w./-]+\.(?:py|sh)",
         "weights": r"download (?:the )?(?:pre.?trained (?:weights|models)|checkpoints)",
         "instructions": r"(?:download (?:the )?(?:data|dataset)|datasets? (?:are |is )?available (?:at|here|from))",
     }.items():
         m = re.search(pattern, readme, re.I)
         if m and code[field] == UNKNOWN:
-            if field in ("training", "evaluation"):
-                target = re.search(r"[\w./-]+\.(?:py|sh)\b", m[0])
-                actual = next(
-                    (s for s in sorted(paths) if target and s.split("/")[-1] == target[0].split("/")[-1]),
-                    None,
-                )
-                if not actual or re.search("planned commands|code will be released", readme, re.I):
-                    continue
-                mark(field, actual, "inferred", api if actual in files else link)
-                code["evidence"][field]["command"] = m[0]
-            else:
-                mark(field, m[0], "inferred")
-    code["source_visible"] = any(re.search(r"\.(?:py|sh|ipynb|jl|cpp)$", s) for s in paths)
+            mark(field, m[0], "inferred")
+    code["paths"] = sorted(paths)
     return code, readme
 
 
-def analyze(p, full, raw, public, checked, tree=([], None)):
+def analyze(p, full, raw, public, checked, tree=([], None), metadata=(), entry_cache=None, offline=True):
     link, claim = official(p, full)
     code, readme = repo_info(link, raw, claim, tree)
+    paths = code.pop("paths", [])
+    description = re.search(r'<meta name="description" content="([^"]+)"', raw.decode("utf8", "replace"))
+    if description:
+        metadata = [*metadata, ("description", link, html.unescape(description[1]))]
+    attribution(p, full, code, readme, paths, tree[1], metadata)
+    if entry_cache is not None:
+        inspect_entry(entry_cache, code, offline)
     docs = list(documents(p, full))
     if readme:
         docs.append(("README", link, "README", readme))
@@ -471,6 +492,8 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
 
         for field, pattern in {
             "private": PRIVATE.pattern,
+            "core_private": r"\b(?:we (?:only |exclusively )?(?:use|evaluate on) (?:a |the )?(?:private|proprietary) dataset (?:for (?:all )?evaluation|exclusively)|(?:only|sole|core) dataset (?:is |was )?(?:private|proprietary|unavailable))\b",
+            "blocked": r"\brequires? (?:a |an )?(?:discontinued|unavailable) (?:device|service|API)\b",
             "public": PUBLIC.pattern,
             "industrial": r"\b(?:industrial|enterprise|commercial|real.world business) datasets?\b",
             "application": r"(?:data(?:set)?s? (?:is |are )?(?:available |accessible )?(?:only )?(?:upon|on|by) (?:reasonable )?request|requires? (?:an? )?(?:application|data use agreement))",
@@ -482,6 +505,9 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
             if not m:
                 continue
             ctx = text[max(0, m.start() - 115) : m.end() + 55]
+            if field == "application" and re.search(r"checkpoints?|model weights", ctx, re.I):
+                signals.setdefault("weights_request", cite(m))
+                continue
             if field == "private" and (
                 not re.search(
                     r"we (?:use|test|evaluate|collect|conduct)|experiments? (?:on|with)|evaluat\w+ on|our (?:own )?|(?:the )?datasets? (?:is|are) not publicly available",
@@ -514,10 +540,14 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
                     "M4",
                     "M5",
                 ):
-                    if m[0].islower() or re.search(
-                        r"(?:traffic|solar|wind|electricity|weather) (?:flow|power|forecast|predict|speed|demand|consumption|condition)",
-                        nearby,
-                        re.I,
+                    if (
+                        re.search(r"[-\w]$", left)
+                        or m[0].islower()
+                        or re.search(
+                            r"(?:traffic|solar|wind|electricity|weather) (?:flow|power|forecast|predict|speed|demand|consumption|condition)",
+                            nearby,
+                            re.I,
+                        )
                     ):
                         continue
                 if re.search(
@@ -536,16 +566,29 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
                 if kind == "README":
                     context = re.search(r"--data(?:set)?\s+" + re.escape(m[0]) + r"\b", nearby, re.I)
                     table = False
-                if context or table:
-                    used[key] = dict(
-                        name=key,
-                        evidence=cite(m),
-                        availability="public mirror" if key in public else UNKNOWN,
-                        source=public.get(key),
-                        application=UNKNOWN,
+                if kind != "README" and re.search(
+                    r"\bwe (?:(?:only|exclusively) )?(?:use|evaluate on|test on|experiment on|train on)\s+(?:the )?$",
+                    left,
+                    re.I,
+                ):
+                    context = True
+                if (
+                    key in {"Weather", "Traffic", "Wind", "Solar", "Electricity", "Exchange Rate"}
+                    and kind != "README"
+                    and not table
+                ):
+                    named = (
+                        re.search(r"\b(?:ETT[hm]\d|PEMS\d+|ECL)\b", window, re.I)
+                        or re.search(r"(?:dataset|benchmark|--data)\s*[:(]?\s*$", left, re.I)
+                        or re.match(r"\s*(?:\([^)]{1,22}\) )?(?:dataset|benchmark)\b", text[m.end() :], re.I)
                     )
+                    context = context and named
+                if context or table:
+                    used[key] = dataset(key, m, text, public.get(key), cite(m))
                 else:
                     mentions.setdefault(key, cite(m))
+        if kind == "pdf":
+            efficiency_table(text, p["title"], link, hardware, cite)
         for key, pattern in HW.items():
             for m in re.finditer(pattern, text, re.I):
                 window = text[max(0, m.start() - 100) : m.end() + 75]
@@ -593,10 +636,13 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
         status = "仅发现第三方复现"
     else:
         status = "未找到或未知"
+    if code["attribution"] == "第三方复现":
+        status = "仅发现第三方复现"
+    elif code["attribution"] in ("仅数据集仓库", "高可信候选"):
+        status = "未找到或未知"
     code["status"] = status
-    known = bool(used) and all(k in public for k in used)
-    # Require an explicit experiment list matching the independent mirror inventory.
-    if known and len(used) >= 2:
+    known = bool(used) and all(d["availability"] == "public_verified" for d in used.values())
+    if known:
         for kind, url, page, text in docs:
             text = re.sub(r"\bETT([hm])1/2", r"ETT\g<1>1, ETT\g<1>2", text)
             m = re.search(
@@ -610,41 +656,23 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
                 if int(size) == len(used) and all(DATA[k].search(m[0]) for k in used):
                     signals["main_list"] = evidence(kind, url, page, text, m)
                     break
+            single = re.search(
+                r"(?:only (?:dataset|benchmark) (?:is|was)|we (?:only |exclusively )(?:use|evaluate on)|we use (?:a )?single dataset)[ :]+([^.;]{1,65})",
+                text,
+                re.I,
+            )
+            if (
+                len(used) == 1
+                and single
+                and DATA[next(iter(used))].search(single[1])
+                and not re.search(r"\band\b|,", single[1])
+            ):
+                signals["main_list"] = evidence(kind, url, page, text, single)
+                break
     main_public = bool(
         "main_list" in signals and not {"private", "application", "industrial"} & signals.keys()
     )
-    obstacles = []
-    if "private" in signals:
-        obstacles.append("私有数据")
-    if "closed" in signals and code["accessible"] != "yes":
-        obstacles.append("作者明确未公开代码")
-    if obstacles:
-        category = "存在明确障碍"
-    else:
-        if status != "官方代码已公开":
-            obstacles.append("代码待核")
-        if code["training"] != "yes":
-            obstacles.append("训练入口待核")
-        if "industrial" in signals:
-            obstacles.append("工业数据授权待核")
-        if not main_public:
-            obstacles.append("主要数据开放性待核")
-        if hardware["commercial_api"] or hardware["special_hardware"] or hardware["minimum"]:
-            obstacles.append("资源要求待核")
-        if any(int(x["value"]) > 1 for x in hardware["gpu_count"]):
-            obstacles.append("多卡实验待核")
-        if (
-            hardware["vram"]
-            and hardware["vram"] != UNKNOWN
-            and any(int(re.match(r"\d+", x["value"])[0]) >= 48 for x in hardware["vram"])
-        ):
-            obstacles.append("大显存实验待核")
-        if not obstacles:
-            category = "优先调查"
-        elif used or code["accessible"] == "yes" or "public" in signals:
-            category = "部分具备条件"
-        else:
-            category = "信息不足"
+
     return dict(
         doi=p["doi"],
         title=p["title"],
@@ -658,9 +686,7 @@ def analyze(p, full, raw, public, checked, tree=([], None)):
         main_public="yes" if main_public else UNKNOWN,
         signals=signals,
         hardware={k: v or UNKNOWN for k, v in hardware.items()},
-        category=category,
-        obstacles=obstacles,
-        confidence="unknown" if category == "信息不足" else "inferred",
+        **evaluate(code, used, signals, hardware, main_public),
     )
 
 
@@ -699,7 +725,11 @@ def spreadsheet(r):
         "论文原文链接": r["url"],
         "公开全文获取状态": r["fulltext"]["status"],
         "全文地址": r["fulltext"].get("url", UNKNOWN),
-        "官方代码地址": code["url"],
+        "官方代码地址": code["url"] if code["attribution"] in ("官方双向确认", "作者明确提供") else UNKNOWN,
+        "代码归属": code["attribution"],
+        "分类": r["grade"],
+        "数据条件": r["dimensions"]["data"],
+        "算力条件": r["dimensions"]["compute"],
         "代码公开状态": code["status"],
         "训练脚本状态": code["training"],
         "评估脚本": code["evaluation"],
@@ -718,6 +748,14 @@ def spreadsheet(r):
                 ("显存信息", "vram"),
                 ("实际显存占用", "memory_used"),
                 ("训练时间", "training_time"),
+                ("推理时间", "inference_time"),
+                ("训练显存", "training_memory"),
+                ("推理显存", "inference_memory"),
+                ("模型显存", "model_memory"),
+                ("峰值显存", "peak_memory"),
+                ("参数量", "parameters"),
+                ("批量", "batch_size"),
+                ("轮数", "epochs"),
                 ("GPU Hours", "gpu_hours"),
                 ("CPU", "cpu"),
                 ("内存", "ram"),
@@ -732,124 +770,20 @@ def spreadsheet(r):
     }
 
 
-def distribution(items):
-    return "、".join(f"{k} × {n}" for k, n in Counter(items).most_common()) or "无"
-
-
-def report(rows, folder, logs, elapsed, label, out):
-    n = len(rows)
-    candidate = [r for r in rows if r["category"] == "优先调查"]
-    counts = {
-        "总论文数": n,
-        "成功获取公开全文": sum(r["fulltext"]["status"] == "ok" for r in rows),
-        "找到作者代码链接": sum(r["code"]["url"] != UNKNOWN for r in rows),
-        "找到官方代码（公开或部分公开）": sum(
-            r["code"]["status"] in ("官方代码已公开", "官方代码部分公开") for r in rows
-        ),
-        "找到训练脚本": sum(r["code"]["training"] == "yes" for r in rows),
-        "识别出数据集": sum(bool(r["datasets"]) for r in rows),
-        "确认主要数据公开（具名清单与公开镜像对应）": sum(r["main_public"] == "yes" for r in rows),
-        "提取到 GPU 型号": sum(bool(values(r, "gpu")) for r in rows),
-        "提取到训练时间": sum(bool(values(r, "training_time")) for r in rows),
-        "适合优先调查": len(candidate),
-        "存在明确复现障碍": sum(r["category"] == "存在明确障碍" for r in rows),
-    }
-    lines = [
-        f"# {label} 复现条件试验",
-        "",
-        f"生成日期 {date.today()}。以去重 DOI 为分母。unknown 表示证据不足。",
-        "",
-        "|统计项目|数量|占比|",
-        "|---|---:|---:|",
-    ]
-    lines.extend(f"|{key}|{v}|{v / n:.1%}|" for key, v in counts.items())
-    lines += [
-        "",
-        "## 来源和失败原因",
-        "",
-        f"本地目录 {n}/{n}。以下是缓存中各来源独立 URL 的最终请求状态，包含试跑。HTTP 成功仍可能无匹配。",
-        "",
-        "|来源|成功 / 总数|成功率|失败原因|",
-        "|---|---:|---:|---|",
-    ]
-    hosts = {}
-    for log in logs:
-        for url, entry in log.items():
-            hosts.setdefault(urlsplit(url).hostname, []).append(entry["status"])
-    for host, attempts in hosts.items():
-        ok = attempts.count("ok")
-        lines.append(
-            f"|{host}|{ok}/{len(attempts)}|{ok / len(attempts):.1%}|{distribution(x for x in attempts if x != 'ok')}|"
-        )
-    files = [f for f in (folder / "cache").rglob("*") if f.is_file()]
-    downloads = [f for f in files if f.suffix in (".bin", ".pdf")]
-    lines += [
-        "",
-        "全文匹配与解析结果为 " + distribution(r["fulltext"]["status"] for r in rows) + "。",
-        "代码状态为 " + distribution(r["code"]["status"] for r in rows) + "。",
-        "复现分类为 " + distribution(r["category"] for r in rows) + "。",
-        "",
-        "## 数据与算力",
-        "",
-        "按论文去重，同一论文可能计入多组。",
-        "",
-        "- 数据集（含推断） " + distribution(d["name"] for r in rows for d in r["datasets"]),
-        "- GPU 型号 " + distribution(x for r in rows for x in values(r, "gpu")),
-        "- GPU 数量 " + distribution(x for r in rows for x in values(r, "gpu_count")),
-        "- 显存容量 " + distribution(x for r in rows for x in values(r, "vram")),
-        "- 私有数据线索 " + str(sum("private" in r["signals"] for r in rows)) + " 篇。",
-        "",
-        "## 成本与局限",
-        "",
-        f"累计采集与解析耗时约 {elapsed:.1f} 秒。缓存下载文件 {len(downloads)} 个，其中 PDF {sum(f.suffix == '.pdf' for f in downloads)} 个。"
-        f"下载文件 {sum(f.stat().st_size for f in downloads) / 2**20:.2f} MiB，含解析文本等缓存共 {sum(f.stat().st_size for f in files) / 2**20:.2f} MiB。",
-        "程序未调用付费 API 或大语言模型，模型 Token 为 0。未运行训练、下载权重或训练集。",
-        "",
-        "全文采用标题和作者或 DOI 交叉匹配，再核对首页。预印本可能与会议版本不同。严格匹配可能遗漏改题、非文本 PDF 及断行链接。"
-        "仓库检查只读首页与文件树。训练入口基于文件名或命令与文件的对应关系，无法证明完整性。"
-        "作者实验设备不代表最低要求。正则可能混入对照实验或遗漏表格，数量与型号须回看同页。",
-        "",
-        "数据集需有实验上下文、结果表或运行参数。主要数据公开要求作者列明的实验集数量与具名列表匹配，每项都有无需登录的公开文件目录证据。"
-        "这是对公开基准的规则推断，未验证作者划分、预处理、附加数据或实际下载。"
-        "优先调查还要求代码公开、有训练入口，且未命中多卡、大显存等资源提醒。",
-        "",
-        "## 人工抽查",
-        "",
-    ]
-    notes = out / "review.md"
-    lines.append(
-        notes.read_text(encoding="utf-8-sig") if notes.exists() else "未开展人工抽查，暂不建议直接扩展。"
-    )
-    lines += ["", "## 优先调查候选（最多 10 篇）", ""]
-    if not candidate:
-        lines.append("暂无满足全部条件的候选。")
-    for r in candidate[:10]:
-        lines += [
-            f"- [{r['title']}]({r['url']}) · [代码]({r['code']['url']}) · {names(r)} · GPU {join(values(r, 'gpu'))}，数量 {join(values(r, 'gpu_count'))}，显存 {join(values(r, 'vram'))}。"
-            "有训练入口和公开基准线索。仍需核对划分、依赖版本、所需显存及训练预算。"
-        ]
-    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf8")
-
-
 def export(rows, folder):
     save(folder / "results.json", rows)
-    with (folder / "results.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(spreadsheet(rows[0]))
-        for r in rows:
-            writer.writerow(
-                [
-                    "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
-                    for v in spreadsheet(r).values()
-                ]
-            )
+    save_csv(folder / "results.csv", map(spreadsheet, rows), spreadsheet(rows[0]).keys())
 
 
 def main():
+    started = time.monotonic()
     cli = argparse.ArgumentParser()
+    cli.add_argument("--package", action="store_true")
+    cli.add_argument("--snapshot", action="store_true")
     cli.add_argument("--collection", default="kdd-2026")
     cli.add_argument("--subject", default="tf")
     cli.add_argument("--limit", type=int)
+    cli.add_argument("--enrich", action="store_true")
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--retry-failed", action="store_true")
     mode.add_argument("--offline", action="store_true")
@@ -860,25 +794,42 @@ def main():
     all_rows = papers(args.collection, args.subject)
     selected = all_rows[: args.limit]
     folder = ROOT / "private" / "reproducibility" / label
+    if args.snapshot and (not args.offline or args.limit or (folder / "offline.json").exists()):
+        cli.error("Snapshot requires full offline mode and no existing offline.json")
+    if args.package and (args.limit or not (folder / "baseline" / "results.json").exists()):
+        cli.error("Review ZIP requires a full run and baseline/results.json")
     root = folder / "cache"
-    cache = Cache(root, False) if args.offline else acquire(selected, folder, args.retry_failed)
-    start = time.monotonic()
+    cache = Cache(root, False) if args.offline else acquire(selected, folder, args.retry_failed, args.enrich)
     sources = Cache(root / "sources", args.retry_failed)
     trees = Cache(root / "trees", args.retry_failed)
     public = mirrors(sources, args.offline)
+    original_datasets(sources, public, args.offline)
     result = []
     for p in selected:
         path = root / (hashlib.sha256(p["doi"].encode()).hexdigest() + ".json")
         if not path.exists():
             cli.error("Missing cache for " + p["doi"])
         full = json.loads(path.read_bytes())
+        if full["status"] != "ok" and path.with_suffix(".oa.json").exists():
+            full = json.loads(path.with_suffix(".oa.json").read_bytes())
+        full.setdefault("version", "preprint" if "arxiv.org/" in full.get("url", "") else UNKNOWN)
         link = official(p, full)[0]
         raw = cache.get(link) if cache.available(link) else b""
         tree = tree_files(trees, link, args.offline)
         checked = full.get("checked") or cache.log.get(full.get("url"), {}).get(
             "date", date.today().isoformat()
         )
-        row = analyze(p, full, raw, public, checked, tree)
+        row = analyze(
+            p,
+            full,
+            raw,
+            public,
+            checked,
+            tree,
+            citation_files(trees, link, tree[0], args.offline),
+            trees,
+            args.offline,
+        )
         row["fulltext"]["checks"] = {
             url: cache.log[url] for url in (full.get("match"), full.get("url")) if url in cache.log
         }
@@ -888,12 +839,16 @@ def main():
         result.append(row)
     out = folder if len(selected) == len(all_rows) else folder / f"sample-{len(selected)}"
     out.mkdir(exist_ok=True)
+    result = json.loads(
+        re.sub(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", "[redacted]", json.dumps(result, ensure_ascii=False))
+    )
+    if args.snapshot:
+        save(folder / "offline.json", result)
     export(result, out)
-    clock = root / "elapsed"
-    elapsed = float(clock.read_text()) + time.monotonic() - start
-    if not args.offline:
-        clock.write_text(str(elapsed))
-    report(result, folder, [cache.log, sources.log, trees.log], elapsed, label, out)
+
+    report(result, folder, [cache.log, sources.log, trees.log], time.monotonic() - started, label, out)
+    if args.package:
+        package(out)
     print("Exported", len(result), "papers")
 
 
