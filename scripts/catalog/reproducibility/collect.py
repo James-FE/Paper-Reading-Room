@@ -1,6 +1,8 @@
 """Local, read-only paper audit. No model calls or execution of downloaded code."""
 
 import argparse
+from experiments import collect_experiments
+from repository_text import read_repository
 from report import report, package, save_csv
 import hashlib
 import html
@@ -360,7 +362,7 @@ ALIASES = {
             "GIFT-Eval",
         ]
     },
-    "Electricity": r"Electricity(?![- ]Price)|ECL",
+    "Electricity": r"Electricity(?![- ](?:Price|transformer))|ECL",
     "EPF": r"Electricity[- ]Price Forecasting|EPF",
     "Exchange Rate": r"Exchange[- ]?Rate|Exchange",
     "ILI": r"ILI|Illness|Influenza.like Illness",
@@ -376,7 +378,7 @@ ALIASES.update(
     {
         "ETTh": "ETT[-_ ]?h",
         "ETTm": "ETT[-_ ]?m",
-        "Electricity": r"Electricity(?![- ]Price)|ECL|ElectricityLoadDiagrams",
+        "Electricity": r"Electricity(?![- ](?:Price|transformer))|ECL|ElectricityLoadDiagrams",
         "Weather": r"Weather|WTH",
         "PhysioNet": "PhysioNet",
         "USHCN": "USHCN",
@@ -468,7 +470,18 @@ def repo_info(link, raw, claim, tree=([], None)):
     return code, readme
 
 
-def analyze(p, full, raw, public, checked, tree=([], None), metadata=(), entry_cache=None, offline=True):
+def analyze(
+    p,
+    full,
+    raw,
+    public,
+    checked,
+    tree=([], None),
+    metadata=(),
+    entry_cache=None,
+    offline=True,
+    repository=("", "", {}),
+):
     link, claim = official(p, full)
     code, readme = repo_info(link, raw, claim, tree)
     paths = code.pop("paths", [])
@@ -616,6 +629,16 @@ def analyze(p, full, raw, public, checked, tree=([], None), metadata=(), entry_c
     for key in ("ETT", "PEMS"):
         if any(k != key and k.startswith(key) for k in used):
             used.pop(key, None)
+    markdown, readme_url, software = repository
+    experiments = collect_experiments(
+        markdown, readme_url, paths, DATA, used, public, code, full, entry_cache
+    )
+    code["somef"] = software or UNKNOWN
+    for measurement in experiments["measurements"]:
+        if measurement["epoch_time"] != UNKNOWN:
+            hardware["training_time"].append(
+                dict(value=measurement["epoch_time"], evidence=measurement["evidence"])
+            )
     if "promise" in signals and signals["promise"]["type"] == "README" and code["training"] == "yes":
         status = "官方代码部分公开"
     elif "promise" in signals and signals["promise"]["type"] == "README":
@@ -673,6 +696,14 @@ def analyze(p, full, raw, public, checked, tree=([], None), metadata=(), entry_c
         "main_list" in signals and not {"private", "application", "industrial"} & signals.keys()
     )
 
+    assessment = evaluate(code, used, signals, hardware, main_public)
+    linked = any(cfg["dataset"] in assessment["public_experiments"] for cfg in experiments["configurations"])
+    if assessment["grade"] == "A" and not linked:
+        assessment["obstacles"].append("入口与公开基准的参数映射待核")
+    if "test_selection" in experiments["notices"]:
+        assessment["obstacles"].append("默认在测试集选参，需验证集重选")
+    if "checkpoint" in experiments["notices"]:
+        assessment["obstacles"].append("预训练权重可用性待核")
     return dict(
         doi=p["doi"],
         title=p["title"],
@@ -686,7 +717,8 @@ def analyze(p, full, raw, public, checked, tree=([], None), metadata=(), entry_c
         main_public="yes" if main_public else UNKNOWN,
         signals=signals,
         hardware={k: v or UNKNOWN for k, v in hardware.items()},
-        **evaluate(code, used, signals, hardware, main_public),
+        experiments=experiments,
+        **assessment,
     )
 
 
@@ -728,6 +760,11 @@ def spreadsheet(r):
         "官方代码地址": code["url"] if code["attribution"] in ("官方双向确认", "作者明确提供") else UNKNOWN,
         "代码归属": code["attribution"],
         "分类": r["grade"],
+        "配置数": len(r["experiments"]["configurations"]),
+        "按实验报告的显存": join(
+            f"{x['dataset']} @ {x['horizon']} · {x['memory']}" for x in r["experiments"]["measurements"]
+        ),
+        "权重与实验提示": join(r["experiments"]["notices"].keys()),
         "数据条件": r["dimensions"]["data"],
         "算力条件": r["dimensions"]["compute"],
         "代码公开状态": code["status"],
@@ -784,6 +821,7 @@ def main():
     cli.add_argument("--subject", default="tf")
     cli.add_argument("--limit", type=int)
     cli.add_argument("--enrich", action="store_true")
+    cli.add_argument("--somef", type=Path, help="Path to a configured somef_core executable")
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--retry-failed", action="store_true")
     mode.add_argument("--offline", action="store_true")
@@ -796,14 +834,15 @@ def main():
     folder = ROOT / "private" / "reproducibility" / label
     if args.snapshot and (not args.offline or args.limit or (folder / "offline.json").exists()):
         cli.error("Snapshot requires full offline mode and no existing offline.json")
-    if args.package and (args.limit or not (folder / "baseline" / "results.json").exists()):
-        cli.error("Review ZIP requires a full run and baseline/results.json")
+    if args.package and (args.limit or not (folder / "baseline-a2" / "results.json").exists()):
+        cli.error("Review ZIP requires a full run and baseline-a2/results.json")
     root = folder / "cache"
     cache = Cache(root, False) if args.offline else acquire(selected, folder, args.retry_failed, args.enrich)
     sources = Cache(root / "sources", args.retry_failed)
     trees = Cache(root / "trees", args.retry_failed)
     public = mirrors(sources, args.offline)
     original_datasets(sources, public, args.offline)
+    readmes = Cache(root / "readmes", args.retry_failed)
     result = []
     for p in selected:
         path = root / (hashlib.sha256(p["doi"].encode()).hexdigest() + ".json")
@@ -829,6 +868,7 @@ def main():
             citation_files(trees, link, tree[0], args.offline),
             trees,
             args.offline,
+            read_repository(readmes, link, tree[0], args.offline, args.somef),
         )
         row["fulltext"]["checks"] = {
             url: cache.log[url] for url in (full.get("match"), full.get("url")) if url in cache.log
@@ -846,7 +886,14 @@ def main():
         save(folder / "offline.json", result)
     export(result, out)
 
-    report(result, folder, [cache.log, sources.log, trees.log], time.monotonic() - started, label, out)
+    report(
+        result,
+        folder,
+        [cache.log, sources.log, trees.log, readmes.log],
+        time.monotonic() - started,
+        label,
+        out,
+    )
     if args.package:
         package(out)
     print("Exported", len(result), "papers")
