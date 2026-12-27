@@ -2,6 +2,7 @@
 
 import argparse
 from experiments import collect_experiments
+from static_checks import inspect_sources
 from repository_text import read_repository
 from report import report, package, save_csv
 import hashlib
@@ -633,7 +634,10 @@ def analyze(
     experiments = collect_experiments(
         markdown, readme_url, paths, DATA, used, public, code, full, entry_cache
     )
-    code["somef"] = software or UNKNOWN
+    software = dict(software)
+    code["somef"] = software.pop("somef", UNKNOWN)
+    code["dependencies"] = software or UNKNOWN
+    inspect_sources(entry_cache, tree[1], code, paths, experiments, used, offline)
     for measurement in experiments["measurements"]:
         if measurement["epoch_time"] != UNKNOWN:
             hardware["training_time"].append(
@@ -702,7 +706,19 @@ def analyze(
         assessment["obstacles"].append("入口与公开基准的参数映射待核")
     if "test_selection" in experiments["notices"]:
         assessment["obstacles"].append("默认在测试集选参，需验证集重选")
-    if "checkpoint" in experiments["notices"]:
+    if any(m["fallback"] != UNKNOWN for m in experiments.get("models", [])):
+        assessment["obstacles"].append("教师模型加载失败可能改用替代预测，需核实权重加载日志")
+    if "missing_module" in experiments["notices"]:
+        assessment["obstacles"].append("仓库树缺少入口依赖的同包模块，需补齐后运行")
+        if assessment["grade"] == "A":
+            assessment.update(grade="B", category="值得进一步调查")
+    for cfg in experiments["configurations"]:
+        check = cfg.get("inputs", {})
+        if check.get("missing"):
+            issue = cfg["dataset"] + " 需转换或补齐 " + ", ".join(check["missing"])
+            if issue not in assessment["obstacles"]:
+                assessment["obstacles"].append(issue)
+    if "checkpoint" in experiments["notices"] or experiments.get("models"):
         assessment["obstacles"].append("预训练权重可用性待核")
     return dict(
         doi=p["doi"],
@@ -761,6 +777,13 @@ def spreadsheet(r):
         "代码归属": code["attribution"],
         "分类": r["grade"],
         "配置数": len(r["experiments"]["configurations"]),
+        "输入核查": join(
+            dict.fromkeys(
+                x["dataset"] + " " + x.get("inputs", {}).get("status", UNKNOWN)
+                for x in r["experiments"]["configurations"]
+            )
+        ),
+        "权重来源": join(x["weights"] for x in r["experiments"].get("models", [])),
         "按实验报告的显存": join(
             f"{x['dataset']} @ {x['horizon']} · {x['memory']}" for x in r["experiments"]["measurements"]
         ),
@@ -834,8 +857,8 @@ def main():
     folder = ROOT / "private" / "reproducibility" / label
     if args.snapshot and (not args.offline or args.limit or (folder / "offline.json").exists()):
         cli.error("Snapshot requires full offline mode and no existing offline.json")
-    if args.package and (args.limit or not (folder / "baseline-a2" / "results.json").exists()):
-        cli.error("Review ZIP requires a full run and baseline-a2/results.json")
+    if args.package and (args.limit or not (folder / "baseline-a3" / "results.json").exists()):
+        cli.error("Review ZIP requires a full run and baseline-a3/results.json")
     root = folder / "cache"
     cache = Cache(root, False) if args.offline else acquire(selected, folder, args.retry_failed, args.enrich)
     sources = Cache(root / "sources", args.retry_failed)

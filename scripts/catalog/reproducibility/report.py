@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import Counter
+from experiments import workflow
 from urllib.parse import urlsplit
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -14,8 +15,10 @@ FILES = (
     "results.csv",
     "candidates.csv",
     "reproduction-plans.md",
-    "validation.csv",
-    "tools-evaluation.md",
+    "hardware.md",
+    "experiment.md",
+    "experiment-metrics.json",
+    "experiment.log",
 )
 
 
@@ -26,6 +29,7 @@ def summary(rows):
             r["code"]["status"] in ("官方代码已公开", "官方代码部分公开") for r in rows
         ),
         "训练入口": sum(r["code"]["training"] == "yes" for r in rows),
+        "评估入口": sum(r["code"].get("evaluation") == "yes" for r in rows),
         "识别数据集": sum(bool(r["datasets"]) for r in rows),
         "全部主要数据公开": sum(r["main_public"] == "yes" for r in rows),
         "至少一个公开实验数据集": sum(
@@ -35,9 +39,38 @@ def summary(rows):
         "GPU 型号": sum(bool(values(r, "gpu")) for r in rows),
         "训练时间": sum(bool(values(r, "training_time")) for r in rows),
         "优先调查": sum(r["category"] == "优先调查" for r in rows),
-        "预训练权重依赖线索": sum("checkpoint" in r.get("experiments", {}).get("notices", {}) for r in rows),
+        "预训练权重依赖线索": sum(
+            "checkpoint" in r["experiments"]["notices"] or bool(r["experiments"].get("models")) for r in rows
+        ),
         "有效实验配置关联": sum(bool(r.get("experiments", {}).get("configurations")) for r in rows),
-        "实验风险提示": sum("test_selection" in r.get("experiments", {}).get("notices", {}) for r in rows),
+        "实验风险提示": sum(
+            any(
+                k in ("test_selection", "missing_module") or k.startswith("fallback_")
+                for k in r["experiments"]["notices"]
+            )
+            for r in rows
+        ),
+        "输入格式匹配": sum(
+            any(
+                x.get("inputs", {}).get("status") == "format_match"
+                for x in r["experiments"]["configurations"]
+            )
+            for r in rows
+        ),
+        "需转换或补文件": sum(
+            any(x.get("inputs", {}).get("missing") for x in r["experiments"]["configurations"]) for r in rows
+        ),
+        "分阶段训练计划": sum(
+            any(
+                x.get("stage") == "pretraining"
+                and any(
+                    y.get("stage") == "finetuning" for y in workflow(r["experiments"]["configurations"], x)
+                )
+                for x in r["experiments"]["configurations"]
+            )
+            for r in rows
+        ),
+        **{f"{grade} 类": sum(r["grade"] == grade for r in rows) for grade in "ABCD"},
     }
 
 
@@ -95,6 +128,11 @@ def candidate(r):
         "官方代码地址": code["url"] if code["attribution"] in ("官方双向确认", "作者明确提供") else "unknown",
         "归属": code["attribution"],
         "提示": merge(v["snippet"] for v in r["experiments"]["notices"].values()),
+        "输入核查": merge(
+            x["dataset"] + " " + x.get("inputs", {}).get("status", "unknown")
+            for x in r["experiments"]["configurations"]
+        ),
+        "权重来源": merge(x["weights"] for x in r["experiments"].get("models", [])),
         "关联配置": len(r["experiments"]["configurations"]),
         "训练入口": merge(code["entries"].get("training", [])),
         "评估入口": merge(code["entries"].get("evaluation", [])),
@@ -121,19 +159,19 @@ def candidate(r):
 
 
 def compare(out, rows):
-    path = out / "baseline-a2/results.json"
+    path = out / "baseline-a3/results.json"
     if not path.exists():
         return
     old = {r["doi"]: r for r in json.loads(path.read_bytes())}
     if set(old) != {r["doi"] for r in rows}:
         raise ValueError("DOI sets differ")
-    lines = ["# M1.8-A2 → A3", "", "|按论文去重|A2|A3|变化|", "|---|---:|---:|---:|"]
+    lines = ["# M1.8-A3 → A4", "", "|按论文去重|A3|A4|变化|", "|---|---:|---:|---:|"]
     before = summary(list(old.values()))
     for k, v in summary(rows).items():
         lines.append(f"|{k}|{before[k]}|{v}|{v - before[k]:+}|")
     lines += [
         "",
-        "后三项只计输出中独立结构化的权重要求、入口与具名实验配置、测试集调参警告。A2 无相应结构时按 0 条记录计，不能理解成论文没有这些信息。配置要求 README 命令、树中目标和数据线索同时存在，不保证可执行。",
+        "输入核查与分阶段训练仅计结构化记录。A3 未单列，表内 0 表示没有该结构。风险口径扩展至权重加载降级及本地模块缺失。公开清单与程序输入兼容性分开统计。",
         "",
         "## 分组变化",
         "",
@@ -148,8 +186,10 @@ def compare(out, rows):
         lines.append("无分组变化。")
     lines += [
         "",
-        "SOMEF 只提供依赖声明，不参与分组。新增数据与配置来自 README 原文、脚本路径和实验参数的关联。不同阶段或不同数据条件的显存不合并。",
+        "默认直接读取依赖清单。静态证据只反映已检查的源码路径，不证明模型已加载或数据已通过验证。",
     ]
+    if (out / "costs-a4.md").exists():
+        lines += ["", (out / "costs-a4.md").read_text(encoding="utf-8-sig")]
     (out / "comparison.md").write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
@@ -157,7 +197,7 @@ def plans(out, choices):
     lines = [
         "# 最小实验核查顺序",
         "",
-        "全部尚未运行。命令按 README 原文摘录，仅作核对，可能缺少工作目录、依赖或前置步骤。先审查外部代码与数据许可。",
+        "执行结果另见 experiment.md。命令按 README 原文摘录，仅作核对，可能缺少工作目录、依赖或前置步骤。先审查外部代码与数据许可。",
     ]
     for r in choices:
         if r["grade"] != "A":
@@ -178,6 +218,8 @@ def plans(out, choices):
             "待核 " + merge(r["obstacles"]),
             "权重 " + exp["notices"].get("checkpoint", {}).get("snippet", "unknown"),
         ]
+        for m in exp.get("models", []):
+            lines.append(f"模型 [{m['weights']}]({m['url']}#L{m['line']}) · 加载失败替代方法 {m['fallback']}")
         for k in ("test_selection", "validation_option"):
             if k in exp["notices"]:
                 lines.append(k + " · " + exp["notices"][k]["snippet"])
@@ -203,11 +245,16 @@ def plans(out, choices):
         lines += [
             f"[{x['dataset']}]({x['download']}) · 子集 {x['subset']} · 预测长度 {x['horizon']} · [命令出处]({x['evidence']['url']})",
             "训练入口 " + x["entry"] + " · 评估入口 " + merge(code["entries"].get("evaluation", [])),
-            "~~~sh",
-            x["command"],
-            "~~~",
-            "下一步先确认划分和环境，核实评估协议后再做最小训练。脚本可能运行多组实验，所列预测长度只代表其中一组。",
         ]
+        check = x.get("inputs", {})
+        lines.append("输入核查 " + check.get("status", "unknown"))
+        if check.get("required"):
+            lines.append(
+                f"公开清单 {check['listing']} · 仓库已有 {merge(check['repository_files'])} · 待补 {merge(check['missing'])} · 条件生成 {merge(check['generated'])}"
+            )
+        for step in workflow(exp["configurations"], x):
+            lines += [step.get("stage", step["role"]), "~~~sh", step["command"], "~~~"]
+        lines.append("先核实划分、环境和评估协议。脚本可能运行多组实验，所列预测长度只代表其中一组。")
     (out / "reproduction-plans.md").write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
@@ -221,9 +268,9 @@ def report(rows, folder, logs, elapsed, label, out):
     compare(out, rows)
     plans(out, choices)
     lines = [
-        f"# M1.8-A3 · {label} · {len(rows)} 篇",
+        f"# M1.8-A4 · {label} · {len(rows)} 篇",
         "",
-        "A 类表示优先核查，B 类有部分线索，C 类存在直接阻断证据，D 类信息不足。没有运行训练或确认复现成功。",
+        "A 类表示优先核查，B 类有部分线索，C 类存在直接阻断证据，D 类信息不足。采集工具不执行训练。独立实验的运行结果见 experiment.md。",
         "",
         "|指标|篇数|比例|",
         "|---|---:|---:|",
@@ -276,13 +323,13 @@ def report(rows, folder, logs, elapsed, label, out):
         "",
         f"共缓存 {len(files)} 个响应，{sum(f.stat().st_size for f in files) / 2**20:.2f} MiB。本次命令至导出约 {elapsed:.1f} 秒。没有付费或模型 API 调用。",
     ]
-    previous = out / "baseline-a2" / "cache"
+    previous = out / "baseline-a3" / "cache"
     if previous.exists():
         fresh = [f for f in files if not (previous / f.relative_to(root)).exists()]
         lines.append(
             f"新增缓存 {len(fresh)} 个响应，{sum(f.stat().st_size for f in fresh) / 2**20:.2f} MiB。基线 PDF {len(list(previous.rglob('*.pdf')))} 份。新增 PDF {sum(f.suffix == '.pdf' for f in fresh)} 份。"
         )
-    notes = out / "review-a3.md"
+    notes = out / "review-a4.md"
     if notes.exists():
         lines += ["", notes.read_text(encoding="utf-8-sig")]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf8")
@@ -294,10 +341,11 @@ def package(out):
     for name in FILES:
         data = (out / name).read_bytes()
         if re.search(
-            rb"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|gh[pousr]_[a-zA-Z0-9]{30}|-----BEGIN .*PRIVATE KEY", data
+            rb"(?i:[a-z]:[\\/]+(?:users|github)[\\/]|/home/|github_pat_|bearer [\w.-]{16,})|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|gh[pousr]_[a-zA-Z0-9]{30}|-----BEGIN .*PRIVATE KEY",
+            data,
         ):
             raise ValueError("Review sensitive content in " + name)
         contents[name] = data
-    with ZipFile(out / "M1.8-A3-review.zip", "w", ZIP_DEFLATED) as z:
+    with ZipFile(out / "M1.8-A4-review.zip", "w", ZIP_DEFLATED) as z:
         for name, data in contents.items():
             z.writestr(name, data)

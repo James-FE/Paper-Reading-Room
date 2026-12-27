@@ -13,7 +13,7 @@ python -B scripts/catalog/reproducibility/collect.py --enrich
 
 ## 既有缓存与版本比较
 
-结果留在 `private/reproducibility/kdd-2026-tf/`。覆盖原结果之前，把 A2 的结果、核验笔记和 cache/ 复制到该目录的 baseline-a2/，保留原 cache/ 和更早的 baseline/。比较过程只读取基线。不要提交这些内容。
+结果留在 `private/reproducibility/kdd-2026-tf/`。覆盖原结果之前，把 A3 的结果与核验笔记复制到该目录的 baseline-a3/，保留原 cache/ 和更早的基线。比较过程只读取基线。不要提交这些内容。
 
 ```sh
 python -B scripts/catalog/reproducibility/collect.py --offline --snapshot
@@ -24,10 +24,16 @@ python -B scripts/catalog/reproducibility/collect.py --offline --package
 - `--offline` 只读已有采集缓存并重算输出。可用 `--snapshot` 留存 offline.json 供另行对照。已有快照不会覆盖。
 - 默认复用成功和失败的请求缓存。中断后用原命令继续。同一目录只开一个进程。`--retry-failed` 重试失败请求，成功但无匹配的搜索结果仍复用。
 - `--enrich` 只为未取得全文的记录补查 Semantic Scholar 提供的公开链接、OpenAlex 开放位置和较短的 arXiv 标题查询。附加记录使用 .oa.json，不覆盖原始文本。仅接受白名单 HTTPS 地址，禁用重定向，遇 401、403 或 429 暂停对应主机。不自动注册或使用个人邮箱。PDF 上限 24 MiB，其他响应上限 3 MiB。arXiv 间隔至少 3.1 秒，其他来源至少 1.1 秒。PDF 子进程限时 90 秒，无 OCR。
-- `--package` 需要 baseline-a2/results.json 和独立准备的 validation.csv、tools-evaluation.md。后两份文件与生成的 report.md、comparison.md、results.json、results.csv、candidates.csv、reproduction-plans.md 一起写入 M1.8-A3-review.zip。可选 review-a3.md 会追加到报告。分享前核对样本、证据和敏感信息。
+- `--package` 需要 baseline-a3/results.json 和独立准备的 hardware.md、experiment.md、experiment-metrics.json、experiment.log。这四份文件与生成的 report.md、comparison.md、results.json、results.csv、candidates.csv、reproduction-plans.md 一起写入 M1.8-A4-review.zip。review-a4.md 和 costs-a4.md 分别可追加到报告及对照表。实验日志只保留已脱敏的指标与阶段信息，分享前复查内容。
 - experiments.py 关联原始 README 命令、文件树、数据文件及参数。计划只引用已有命令。缺失参数、不同阶段的显存和未能区分的对照实验需要人工复核。依赖、选参风险及参数映射均单独记录，不替代训练验证。
 
+- 同一数据集、子集和预测长度下，按 README 顺序列出有依据的阶段命令。多个备选命令有歧义时不自动拼接。运行前需复核工作目录、参数和检查点路径。
+- static_checks.py 在存在实验配置且 GitHub 文件树完整时，按该树版本最多补查 5 个公开源码文本。记录模型加载失败后切换预测方法的风险、缺失的同包模块和数据文件证据。离线模式只查已缓存的文件。发现缺失的入口依赖时将 A 调整为 B。模型替代路径需在实际运行时检查加载日志。
+- 配置的 inputs.status 区分 format_match（清单文件名与入口相符）、conversion_required（格式不同）、missing_files（缺文件）、unknown。公开镜像、仓库附加文件和可条件生成的分割文件分列。文件名匹配无法验证内容、版本、划分或图结构。
+
 ## 可选的 SOMEF Core
+
+默认由标准库读取根目录 requirements.txt，按仓库去重保留简单声明和约束原文，写入 code.dependencies。不解析版本兼容性，不展开其他文件或 URL。采集和导出不依赖 SOMEF 或 NLTK。
 
 另建 Python 3.11 虚拟环境安装 `pip install somef-core==0.0.2`（[MIT](https://pypi.org/project/somef-core/0.0.2/)），提前配置 NLTK 的 wordnet、stopwords 和 punkt_tab，并执行 `somef_core configure -a`。首次联网采集时使用
 
@@ -35,7 +41,7 @@ python -B scripts/catalog/reproducibility/collect.py --offline --package
 python -B scripts/catalog/reproducibility/collect.py --somef /absolute/path/to/somef_core
 ```
 
-只向本机可信 CLI 提供临时目录内的 requirements.txt，超时 60 秒。仅使用能在原文件逐行核对的包声明，不安装论文依赖，不根据依赖改变分级。缓存按仓库和清单内容区分。离线复用已有分析无需安装或传入 CLI。
+只向本机可信 CLI 提供临时目录内的 requirements.txt，超时 60 秒。仅使用能在原文件逐行核对的包声明，不安装论文依赖，不根据依赖改变分级。缓存按仓库和清单内容区分。指定 `--somef` 时才额外写入 code.somef，优先复用已有分析。
 
 ## 字段口径
 

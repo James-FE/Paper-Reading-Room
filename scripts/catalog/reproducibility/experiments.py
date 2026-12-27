@@ -69,6 +69,40 @@ def warnings(text, url):
     return result
 
 
+def stage(path):
+    for token, role in (
+        ("preprocess", "preprocessing"),
+        ("pre[_-]?train", "pretraining"),
+        ("fine[_-]?tune", "finetuning"),
+        ("train", "training"),
+        ("eval(?:uate)?|test", "evaluation"),
+    ):
+        if re.search(r"(?:^|/)(?:" + token + r")(?=[/_.-])", path, re.I):
+            return role
+    return U
+
+
+def workflow(runs, chosen):
+    """Follow README order, avoiding alternative commands within one stage."""
+    candidates = [r for r in runs if all(r[k] == chosen[k] for k in ("dataset", "subset", "horizon"))]
+
+    def phase(r):
+        return r.get("stage", r["role"])
+
+    phases = [phase(r) for r in candidates]
+    return [
+        r
+        for r in candidates
+        if r == chosen
+        or (
+            phase(r) != phase(chosen)
+            and phases.count(phase(r)) == 1
+            and phase(r) in ("preprocessing", "pretraining", "finetuning", "training", "evaluation")
+            and (phase(r) != "training" or stage(r["entry"]) == "training")
+        )
+    ]
+
+
 def collect_experiments(text, url, paths, patterns, used, public, code, full, entry_cache=None):
     runs = []
     hints = warnings(text, url)
@@ -92,7 +126,7 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
         ):
             continue
         files = [s for s in paths if s == path or s.endswith("/" + path)]
-        if len(files) != 1 or re.search(r"(?:baseline|preprocess|pipeline|download)", files[0], re.I):
+        if len(files) != 1 or re.search(r"(?:baseline|pipeline|download)", files[0], re.I):
             continue
         actual = files[0]
         explicit = re.search(r"(?:--(?:test_)?data(?:set)?[ =]+|DATASET_NAME=)([\w-]+)", command)
@@ -108,8 +142,9 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
             if mode
             else next((k for k in ("training", "evaluation") if actual in code["entries"].get(k, [])), U)
         )
-        if re.search(r"/(?:pretrain|finetune)/", actual, re.I):
-            role = "training"
+        step = stage(actual)
+        if not mode and step != U:
+            role = "training" if step in ("pretraining", "finetuning", "training") else step
         cfg = re.search(r"(?:-c|--config)\s+([\w./-]+/([A-Z]+)_\d+_(\d+)\.py)\b", command)
         subset = U
         if (
@@ -135,6 +170,10 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
                     if key and not any(
                         x["entry"] == actual and x["dataset"] == key and x["horizon"] == sm[2] for x in runs
                     ):
+                        # Bind the data filename to this invocation, not the previous command.
+                        prefix = script[max(0, sm.start() - 500) : sm.start()]
+                        invocation = re.split(r"\bpython3?\b", prefix)[-1]
+                        arg = re.search(r"--data_path\s+([\w.-]+\.csv)\b", invocation)
                         runs.append(
                             dict(
                                 dataset=key,
@@ -146,6 +185,7 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
                                 evidence=dict(
                                     url=url,
                                     script=script_url,
+                                    data_file=arg[1] if arg and arg[1].lower() == key.lower() + ".csv" else U,
                                     snippet=sm[0],
                                     type="README + script",
                                     confidence="inferred",
@@ -180,7 +220,7 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
                 license=U,
                 application=U,
             )
-        if actual not in code["entries"].setdefault(role, []):
+        if role != "preprocessing" and actual not in code["entries"].setdefault(role, []):
             code["entries"][role].append(actual)
         code[role] = "yes"
         code["evidence"].setdefault(role, dict(evidence, type="README + tree"))
@@ -190,6 +230,7 @@ def collect_experiments(text, url, paths, patterns, used, public, code, full, en
                 subset=subset,
                 horizon=length,
                 role=role,
+                stage=step if not mode and step != U else role,
                 entry=actual,
                 command=command,
                 evidence=evidence,
