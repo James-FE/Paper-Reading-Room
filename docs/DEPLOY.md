@@ -1,6 +1,8 @@
-# 主站发布说明 · M1.7.1
+# 主站发布与私有目录同步 · M1.9-D1
 
 **一般更新只需看这段和本次 PR。** 本机 Codex 写代码、测试、开 PR。GPT 审差异和 CI。用户明确同意合并并上线后，GPT 合并，等新 `main` 的检查通过，在 [Actions → CI](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml) 对这次提交批准一次 `production`，最后核对发布摘要。
+
+**先判断是否需要上线。** 仅修改 Markdown 文档时，三项检查照常运行，生产发布自动跳过。仅更新本机维护工具且站点产物未变时，等三项检查全部通过，再取消等待审批的工作流。取消后整次运行会显示 Cancelled，请分别查看测试和 release 的结果。
 
 [首次上线记录](https://github.com/James-FE/Paper-Reading-Room/actions/runs/51926104162) · [工作流](../.github/workflows/ci.yml) · [发布模块](../scripts/deploy/publish.mjs) · [专项测试](../tests/deploy-publish.test.mjs)
 
@@ -20,7 +22,7 @@
 | 界面、主站 API、发布工具，且目录与表结构不变 | 走下方主站流程。只改发布工具时，按需求决定是否实发验证。 |
 | 新会议、论文、导读、分片或编译规则影响目录 | 对照构建产物 `dist/assets/catalog/directory/`。索引变了，先按[目录升级](CLOUDFLARE.md#静态资源升级)单独发布并验证私有目录，再执行下方的私有目录指纹同步。仅批准主站无法上传论文。 |
 | SQL 迁移、身份策略、备份服务 | 另列影响、回退办法和授权范围。分别看[数据库](DATABASE.md)、[个人部署](CLOUDFLARE.md)、[每周备份](../onedrive-worker/OPERATIONS.md)。主站任务不处理这些变更。 |
-| 用户要下载版、标签和校验文件 | 走 [GitHub Release](../CONTRIBUTING.md#正式发布)。M1.7.1 是站点维护里程碑，不用据此修改 npm 版本或创建标签。 |
+| 用户要下载版、标签和校验文件 | 走 [GitHub Release](../CONTRIBUTING.md#正式发布)。站点维护里程碑与下载版分开管理，不用据此修改 npm 版本或创建标签。 |
 
 ## 谁负责哪一步
 
@@ -62,6 +64,14 @@
 ## 私有目录指纹同步
 
 主站仍只审批一次。普通变量 `production / CATALOG_DIRECTORY_SHA256` 记录已验证的目录。仅在变量不存在时使用原 `CF_CHECK_CONFIG.directory`。不要创建同名组织或仓库变量，以免混淆 Actions 变量来源。空值、格式错误、Worker 指向其他目录、索引缺失或内容不符均阻止发布。原 Secret 和部署令牌不变。只要目录及所需分片没有变化，跳过目录上传和变量同步。
+
+| 当前任务 | 本机命令 | 写入范围 |
+| --- | --- | --- |
+| 上传前检查完整暂存目录 | `npm run catalog:check` | 离线检查 |
+| 复核线上资源或排查上次执行结果 | `npm run catalog:verify` | 只读，发现差异时提示需要同步 |
+| 已获授权并完成上传，准备切换主站 | `npm run catalog:sync` | 内含完整核验，仅在必要时写入目录变量并读回 |
+
+三条命令都不会上传目录或部署主站。常规同步无需先跑一遍线上只读核验。切换前保留上一版完整文件清单，尤其要检查旧 Worker 单独引用的 `members` 和 `legacy` 分片。仅核对旧索引无法发现这些文件的遗漏。
 
 ### 本机流程
 
