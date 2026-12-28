@@ -114,6 +114,7 @@ jobs:
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Publish only the main Worker and check login protection
         env:
+          RELEASE_VARIABLES: ${{ toJSON(vars) }}
           SITE_SETTINGS: ${{ secrets.CF_CHECK_CONFIG }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_WORKER_DEPLOY_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
