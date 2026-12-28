@@ -1,3 +1,4 @@
+import {digest} from '../scripts/catalog/load.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync,readFileSync } from 'node:fs'
@@ -70,13 +71,14 @@ const template = readFileSync('cloudflare/wrangler.example.json','utf8')
 
 function fixture({versions=[previous,previous,next],redirects=[login,login],upload=next,fail}={}) {
   const config = JSON.parse(template.replace('REPLACE_WITH_YOUR_D1_DATABASE_ID',previous))
-  const settings = {account:'c'.repeat(32),config,domain:config.name+'.fixture.workers.dev',directory:'d'.repeat(64)}
-  const env = {GITHUB_SHA:sha,GITHUB_STEP_SUMMARY:'summary',RUNNER_TEMP:'temp',CLOUDFLARE_API_TOKEN:'fake-token'}
+  const settings = {account:'c'.repeat(32),config,domain:config.name+'.fixture.workers.dev',directory:digest('{}')}
+  const env = {RELEASE_VARIABLES:'{}',GITHUB_SHA:sha,GITHUB_STEP_SUMMARY:'summary',RUNNER_TEMP:'temp',CLOUDFLARE_API_TOKEN:'fake-token'}
   const calls = [], summaries = []
   const io = {
     fs:{
-      readFileSync:path=>readFileSync(path,'utf8'),
-      existsSync:path=>path==='dist/assets/catalog/directory/'+'d'.repeat(64)+'.json',
+      readFileSync:path=>path==='dist/server/index.js'?'/catalog/directory/'+digest('{}')+'.json':
+        path.startsWith('dist/assets/')?'{}':readFileSync(path,'utf8'),
+      existsSync:path=>path==='dist/assets/catalog/directory/'+digest('{}')+'.json',
       appendFileSync:(path,line)=>summaries.push(line),
       writeFileSync:(path,data,opts)=>calls.push(['write',path,JSON.parse(data),opts]),
       rmSync:path=>calls.push(['remove',path])
@@ -92,6 +94,7 @@ function fixture({versions=[previous,previous,next],redirects=[login,login],uplo
       return Response.json({result:{deployments:[entry]}})
     },
     execFileSync(file,args,options) {
+      assert.equal(options.env.RELEASE_VARIABLES,undefined)
       calls.push([args[1],file,args,options.env.SITE_SETTINGS,options.env.CLOUDFLARE_ACCOUNT_ID])
       if (args[1]===fail) throw Object.assign(Error('private-marker'),{stderr:'private-marker [code: 12345] code: 12345'})
       return 'Worker Version ID: '+upload
@@ -99,7 +102,7 @@ function fixture({versions=[previous,previous,next],redirects=[login,login],uplo
     pause:ms=>calls.push(['wait',ms])
   }
   const run = ()=>publish({...env,SITE_SETTINGS:JSON.stringify(settings)},io)
-  return {settings,env,run,calls,summaries}
+  return {settings,env,run,calls,summaries,io}
 }
 
 test('publish preserves the upload, traffic switch and anonymous login checks in order',async()=>{
@@ -144,4 +147,59 @@ test('invalid live evidence, upload failures and failed verification never retry
     if (options.fail) assert.match(summaries.at(-1),/code 12345/)
     assert.doesNotMatch(summaries.join(''),/private-marker|fake-token|Published/)
   }
+})
+
+test('production variable overrides only when present and valid',async()=>{
+ assert.ok(workflow.includes('RELEASE_VARIABLES: $'+'{{ toJSON(vars) }}'))
+ const good=fixture()
+ good.settings.directory='f'.repeat(64)
+ good.env.RELEASE_VARIABLES=JSON.stringify({CATALOG_DIRECTORY_SHA256:digest('{}')})
+ assert.equal(await good.run(),0)
+ for(const bad of ['',null,0,'a'.repeat(64),' '+digest('{}')]){
+  const {env,run,calls}=fixture()
+  env.RELEASE_VARIABLES=JSON.stringify({CATALOG_DIRECTORY_SHA256:bad})
+  await assert.rejects(run)
+  assert.deepEqual(calls,[])
+ }
+ for(const file of ['dist/server/index.js','dist/assets/']){
+  const {io,run,calls}=fixture()
+  const read=io.fs.readFileSync
+  io.fs.readFileSync=p=>p.startsWith(file)?'wrong':read(p)
+  await assert.rejects(run)
+  assert.deepEqual(calls,[])
+ }
+})
+
+test('local verification gates creation, update and idempotent skips',async()=>{
+ const {verifyAndSync,variableStore}=await import('../scripts/deploy/catalog-sync.mjs')
+ const next=digest('new'),prior=digest('old')
+ const paths=new Set([prior,next].map(h=>'/catalog/directory/'+h+'.json'))
+ paths.add('/catalog/reading/'+digest('body')+'.json')
+ const plan={directory:next,paths}
+ let current=null
+ const writes=[]
+ const store=variableStore('fake',async(url,options)=>{
+  assert.equal(options.redirect,'error')
+  assert.match(url,/\/production\/variables(\/CATALOG_DIRECTORY_SHA256)?$/)
+  if(options.method==='GET')return current===null?new Response(null,{status:404}):Response.json({name:'CATALOG_DIRECTORY_SHA256',value:current})
+  writes.push(options.method)
+  current=JSON.parse(options.body).value
+  return new Response(null,{status:options.method==='POST'?201:204})
+ })
+ const live=async()=>prior
+ const get=async p=>p.includes(prior)?'old':p.includes(next)?'new':'body'
+ await verifyAndSync(plan,store,live,get)
+ await assert.rejects(verifyAndSync(plan,store,live,p=>p.includes('reading')?'bad':get(p),true))
+ await assert.rejects(verifyAndSync(plan,store,async()=>digest('other'),get,true))
+ for(const value of ['invalid',digest('pending')]){
+  current=value
+  await assert.rejects(verifyAndSync(plan,store,live,get,true))
+ }
+ assert.deepEqual(writes,[])
+ for(const value of [null,prior,next]){
+  current=value
+  await verifyAndSync(plan,store,live,get,true)
+  assert.equal(current,next)
+ }
+ assert.deepEqual(writes,['POST','PATCH'])
 })

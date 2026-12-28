@@ -31,7 +31,7 @@ npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc --dry-run
 
 1. 在 `dist/assets/catalog/directory/` 找到新索引，文件名去掉 `.json` 即 `directory`。确认本次修改需要切换目录。保留上一目录版本，先安排旧页面和回退所需的资源。直接替换同名服务可能导致旧页面缺片。
 2. 核对目标账号、私有服务名与无公开入口的配置。**仅在已获目录发布授权时**，用 `npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc` 发布目录。确认部署版本和索引及分片可读。若采用另一个服务名，须同时规划主站绑定、仓库模板和私有配置的变更，单改私有配置会被发布模块拒绝。
-3. 已有正式站在验证私有目录后，更新 `production` 中 `CF_CHECK_CONFIG` 的 `directory`，保留其余设置。再按[主站流程](DEPLOY.md)发布匹配的提交。模块检查的是本次构建里是否有该索引，无法证明远端所有分片可读。新建站点则按下文完成首次配置。
+3. 已有正式站在验证私有目录后，按[指纹同步说明](DEPLOY.md#私有目录指纹同步)同步 production 普通变量，保留原 Secret。再按[主站流程](DEPLOY.md)发布匹配的提交。模块检查的是本次构建里是否有该索引，无法证明远端所有分片可读。新建站点则按下文完成首次配置。
 4. 验收时核对 `DB`、`ASSETS`、`OWNER_EMAIL` 和未登录访问限制。回退时核对主站和相应目录版本，保留数据库。旧页面遇到路径失效时先确认同步完成再刷新。
 
 ## 先判断是更新还是新建
