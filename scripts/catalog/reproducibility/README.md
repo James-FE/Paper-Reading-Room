@@ -68,3 +68,18 @@ python -B scripts/catalog/reproducibility/collect.py --somef /absolute/path/to/s
 - report.py 按代码、数据、算力分别记录证据。A 要求官方实现、可追溯入口、至少一个已核公开基准且无已知关键阻断。硬件未知保留待核。B 有部分资源，C 有明确不可用的核心资源，D 信息不足。A 不保证复现。
 
 参考 [RSEF](https://github.com/SoftwareUnderstanding/RSEF) 的反向引用、[SOMEF](https://github.com/KnowledgeCaptureAndDiscovery/somef) 的文件及片段证据、[TFB](https://github.com/decisionintelligence/TFB) 与 [Time-Series-Library](https://github.com/thuml/Time-Series-Library) 的基准命名。实验关联规则独立编写，依赖声明可直接使用 SOMEF 输出。
+
+## CogSci 调查与网站展示
+
+保留 `PAPER_TOOLKIT_HOME/reproducibility/kdd-2026-tf/results.json` 的 84 篇旧结果，以下命令只读取这份文件。第一次调查运行第一行。已有缓存时只运行第二行。
+
+```sh
+python -B scripts/catalog/reproducibility/cogsci.py
+python -B scripts/catalog/reproducibility/cogsci.py --offline
+```
+
+- 范围固定为 CogSci 2026 的 390 篇。按 eScholarship 标识和永久链接定位，校对标题和作者。arXiv 另核首页标题，预印本可能与会议版不同。未匹配时仍查目录摘要。平台请求失败或受限时跳过，可在本机各来源的 `requests.json` 查看状态。
+- 用标题和摘要识别行为任务、计算模型、语言模型等可重叠的线索。招募提示只针对重做被试实验。仅在明确提到设备或运行耗时时展示算力，不能推断最低要求。实验入口按文件及说明定位，未执行。按论文明确给出的链接核对 GitHub、OSF 的文件目录。仅提及数据集、无法访问、仅有占位文件都不算公开数据。
+- CogSci 优先调查要求作者代码、有公开数据文件、有入口或公开材料且未发现明确限制。仅有图表数据或合成示例时保留链接，不列入优先候选。合成示例不计入公开研究数据。公开文件可能为处理结果，不能推断完整性或使用许可。数据需申请等直接限制单列为障碍。KDD 使用原调查分级与镜像标识，不重新采集。
+- 缓存、带证据的 `results.json` 和候选展示文件 `research-facts.js` 在科研目录下的 `reproducibility/cogsci-2026/`。离线模式只用现有文件，缺失缓存会降低覆盖率。发布前核对条数、链接归属、文件可访问性和敏感信息，仅将审查过的展示文件复制为 `app/research-facts.js`。禁止提交原文、片段、私有链接、缓存或实验记录。
+- `npm run check` 校验展示范围和实际 Worker 产物。展示文件编入页面，目录分片不变。无需更新私有目录，不需要网站端 Python、网络采集、训练或额外数据库。未调查的论文没有评级。

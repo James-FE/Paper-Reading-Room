@@ -1,0 +1,12 @@
+#repro{margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:14px}
+#repro summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer;padding:12px 15px;font-weight:600}
+#repro summary::-webkit-details-marker{display:none}
+#repro summary::after{content:'';width:7px;height:7px;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-4px 3px 0 auto}
+#repro[open] summary::after{transform:rotate(225deg);margin-top:4px}
+#repro small{font-size:12px;font-weight:500;color:var(--accent)}
+#repro dl{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:9px;margin:0 15px;line-height:1.65;border-top:1px solid var(--line);padding:12px 0}
+#repro dt,#repro p{color:var(--mut)}
+#repro dd{margin:0;overflow-wrap:anywhere}
+#repro a{display:inline;color:var(--accent);white-space:normal}
+#repro a:hover{text-decoration:underline}
+#repro p{font-size:12px;margin:0 15px 12px}

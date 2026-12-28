@@ -43,10 +43,11 @@ function teamLabels(r){
  return r?[rangeLabel(r.minAuthors,r.maxAuthors,'位作者'),r.unknown?'机构未知':rangeLabel(r.minOrgs,r.maxOrgs,'家机构')]:['','']
 }
 function panelSelections(){
- return {rating:$('rating').value,venueTrack:$('venueTrack').value,cycle:activeSet.programGroups?'':$('cycle').value}
+ const repro=Array.from($('researchGroup').querySelectorAll(':checked'),input=>input.value)
+ return {repro,rating:$('rating').value,venueTrack:$('venueTrack').value,cycle:activeSet.programGroups?'':$('cycle').value}
 }
 function activeCriteria(r){
- return r?[...teamLabels(r),r.rating,r.venueTrack,r.cycle].filter(Boolean).length:0
+ return r?[...teamLabels(r),r.rating,r.venueTrack,r.cycle,...(r.repro||[])].filter(Boolean).length:0
 }
 const teamInputs=['minAuthors','maxAuthors','minOrgs','maxOrgs']
 function teamDraft(){
@@ -69,6 +70,7 @@ function previewTeam(){
  $('teamPreview').textContent=r.error||'预计命中 '+num(papers.filter(p=>match(p,r)).length)+' 篇'
 }
 function fillTeam(r={}){
+ for(const el of $('researchGroup').querySelectorAll('input'))el.checked=!!r.repro?.includes(el.value)
  $('rating').value=r.rating||''
  $('venueTrack').value=r.venueTrack||''
  if(!activeSet.programGroups)$('cycle').value=r.cycle||''
@@ -81,6 +83,7 @@ function setTeam(r){
  $('teamBlock').open=false
 }
 function initTeam(){
+ initResearch()
  activeSet.hasOrgs=papers.some(p=>p.orgCount!=null)
  $('orgFields').hidden=!activeSet.hasOrgs
  $('teamHint').textContent=activeSet.hasOrgs?'留空不限，填相同数字可精确筛选。机构数按署名估算，限定数量时排除未知。':'本届机构未知，仅筛选作者。留空不限，填相同数字可精确筛选。'
