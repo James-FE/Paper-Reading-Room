@@ -254,7 +254,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 <body>
 <header>
 <div class="brand flex"><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#5b49cd"/><path d="M8 10.7q6-1 10.8 3.2v17Q14 27 8 28Z" fill="#fff"/><path d="M21 14l8-6v17l-8 5.8Z" fill="#c4baff"/><path d="M31 12l2-.4V28l-8 1.5 6-4Z" fill="#fff"/></svg><strong id="collection"></strong><button id="openVenues" aria-controls="rail" title="切换会议与年份"></button><span>论文阅览室</span></div>
-<div class="flex search"><i data-i="search"></i><label class="sel"><select id="scope" aria-label="搜索范围"><option value="all">全部</option><option value="t">标题</option><option value="b">摘要</option><option value="a">作者</option><option value="note">笔记</option></select></label><input id="q" aria-label="搜索论文" placeholder="搜索标题、摘要、作者或笔记…" autocomplete="off"><button id="clear" class="icon" aria-label="清空搜索" hidden data-i="close"></button><kbd id="slash">/</kbd></div>
+<div class="flex search"><i data-i="search"></i><label class="sel"><select id="scope" aria-label="搜索范围"><option value="all">全部</option><option value="t">标题</option><option value="b">摘要</option><option value="a">作者</option><option value="org">机构</option><option value="note">笔记</option></select></label><input id="q" aria-label="搜索论文" placeholder="搜索标题、摘要、作者、机构或笔记…" autocomplete="off"><button id="clear" class="icon" aria-label="清空搜索" hidden data-i="close"></button><kbd id="slash">/</kbd></div>
 <div class="push flex toptools"><div class="langs"><button data-lang="zh">中文</button><button data-lang="en">EN</button><button data-lang="both">对照</button></div><button class="btn" id="stat" title="兴趣分布" aria-label="兴趣分布"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V9"/></svg><span>兴趣分布</span></button><button id="cloud" class="btn" title="云端同步" aria-label="云端同步" data-tone="busy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19H6a5 5 0 0 1-.9-9.9 7 7 0 0 1 13.5.2A5 5 0 0 1 18 19h-1"/><path d="m9 15 2.3 2.3 4.2-4.6"/></svg><span id="cloudText" aria-live="polite">连接中</span></button><button id="keys" class="icon" title="快捷键" aria-label="快捷键" data-i="keys"></button><button id="backup" class="btn" aria-label="导出与备份"><i data-i="down"></i><span>导出与备份</span></button></div>
 </header>
 <main class="frame">
@@ -273,7 +273,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 <input id="minOrgs" type="number" min="1" inputmode="numeric" placeholder="最少" aria-label="最少机构数">至
 <input id="maxOrgs" type="number" min="1" inputmode="numeric" placeholder="最多" aria-label="最多机构数"></div>
 <label><input id="unknownOnly" type="checkbox">仅看机构未知</label></fieldset>
-<p id="teamHint"></p><section id="ratingBlock"><div class="caption">兴趣评分</div><div class="rating"><label class="sel"><select id="rating" aria-label="兴趣评分筛选"><option value="">全部评分</option><option value="none">未评分</option><option value="any">已评分</option><option value="high">8–10 分</option><option value="mid">5–7 分</option><option value="low">1–4 分</option></select></label></div></section>
+<fieldset id="workplaces" hidden></fieldset><p id="teamHint"></p><section id="ratingBlock"><div class="caption">兴趣评分</div><div class="rating"><label class="sel"><select id="rating" aria-label="兴趣评分筛选"><option value="">全部评分</option><option value="none">未评分</option><option value="any">已评分</option><option value="high">8–10 分</option><option value="mid">5–7 分</option><option value="low">1–4 分</option></select></label></div></section>
 <fieldset id="researchGroup" hidden></fieldset>
 <output id="teamPreview" aria-live="polite"></output>
 <div class="team-actions"><button type="button" id="teamClear">清空</button><button type="submit" id="teamApply">应用</button></div>
@@ -366,9 +366,10 @@ function hasFilters(){
  return Boolean(activeSet.team||topic||$('q').value.trim()||kind||tag||$('slot').value||$('session').value||(activeSet.programGroups&&$('cycle').value)||view!=='lib')
 }
 function teamLabel(p){
- return (p.authorCount?p.authorCount+' 位作者':'作者未知')+' · '+(p.orgCount?'约 '+p.orgCount+' 家机构':'机构未知')
+ return (p.authorCount?p.authorCount+' 位作者':'作者未知')+' · '+(p.institutes?.length?p.institutes.length+' 家机构线索':p.orgCount?'约 '+p.orgCount+' 家机构':'机构未知')
 }
 function match(p,range=activeSet.team){
+ if(!affiliationMatches(p,range))return false;
  if(!researchMatch(studyFor(p),range?.repro))return false;
  if(!teamMatches(p,range)||!checkScore(p,range?.rating||''))return false;
  if(range?.venueTrack&&p.k!==range.venueTrack)return false;
@@ -382,7 +383,7 @@ function match(p,range=activeSet.team){
  const m=state(p);if(topic&&!p.top[topic[0]].includes(topic[1]))return false;if((kind&&!inGroup(p,kind))||(tag&&!tags(p).includes(tag)))return false;
  if(view==='star'&&!m.star||view==='unread'&&m.read||view==='read'&&!m.read||view==='note'&&!hasNote(p))return false;
  if(!terms.length)return true;
- let scope=$('scope').value,u=((m.note||'')+' '+(m.why||'')+' '+(m.tag||'')).toLowerCase(),s=scope==='all'?p.w+'\n'+(activeSet.text?.[p.i].full||'')+'\n'+u:scope==='note'?u:scope==='t'?(p.t+' '+p.alt+' '+p.z).toLowerCase():scope==='b'?activeSet.text?.[p.i].abstract||'':p[scope].toLowerCase();return terms.every(t=>s.includes(t))
+ let scope=$('scope').value,u=((m.note||'')+' '+(m.why||'')+' '+(m.tag||'')).toLowerCase(),s=scope==='all'?p.w+'\n'+(activeSet.text?.[p.i].full||'')+'\n'+u:scope==='note'?u:scope==='t'?(p.t+' '+p.alt+' '+p.z).toLowerCase():scope==='b'?activeSet.text?.[p.i].abstract||'':p[scope].toLowerCase();return terms.every(t=>s.includes(t)||((scope==='all'||scope==='org')&&p.org.includes(orgText(t))))
 }
 const mql=matchMedia('(max-width:800px)');
 const wide=matchMedia('(min-width:1061px)');
@@ -496,13 +497,15 @@ function detail(){
   if(k){kind=k;refresh(p);$('back').click();$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})}
  };
  $('aff').onclick=()=>{let ex=$('aff').textContent==='作者与机构';$('authors').innerHTML=ex?p.a.split('; ').map(a=>highlighted(a,'a')).join('<br>'):highlighted(preview,'a');$('aff').textContent=ex?'收起':'作者与机构'};
+ if(p.affiliations)showAffiliations(p);
  const pane=$('readingText');
  const load=async()=>{
   pane.textContent='正在加载摘要…';
   try{
    const full=await detailsFor(activeSet,p);
    if(pane!==$('readingText')||p!==current)return;
-   pane.innerHTML=brief(full)+researchDetail(p)+'<div class="abstract">'+abstracts(full)+'</div>'
+   pane.innerHTML=brief(full)+researchDetail(p)+'<div class="abstract">'+abstracts(full)+'</div>';
+   mountSections(pane,full)
   }catch{
    if(pane!==$('readingText'))return;
    pane.innerHTML='<button class="btn">摘要加载失败，点击重试</button>';

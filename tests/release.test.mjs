@@ -57,6 +57,7 @@ test('local sync accepts only the intended HTTPS or SSH repository', () => {
 test('every static shard reproduces the source fields, order, search text and memberships',async()=>{
  const {loadCatalog,digest}=await import('../scripts/catalog/load.mjs')
  const {collections}=loadCatalog()
+ const reading=(await import('../app/reading-index.js')).default
  const source=(await import('node:fs')).readFileSync('dist/server/index.js','utf8')
  const html=await (await desk.fetch(new Request('https://example.invalid/'),{})).text()
  const read=async path=>{
@@ -69,6 +70,8 @@ test('every static shard reproduces the source fields, order, search text and me
  assert.equal(manifest.length,collections.length)
  for(const [i,c] of collections.entries()){
   const m=await read(manifest[i].path)
+  const edition=c.collectionId===reading.collection?reading:null
+  assert.deepEqual(m.institutions,edition?.orgs)
   const rows=async keys=>(await Promise.all(keys.map(read))).flat()
   const index=await rows(m.pages),body=await rows(m.details),text=await rows(m.search)
   assert.equal(index.length,c.count)
@@ -76,7 +79,9 @@ test('every static shard reproduces the source fields, order, search text and me
   assert.equal(text.length,c.count)
   assert.ok(!source.includes(c.papers[0].t))
   c.papers.forEach((p,j)=>{
-   const {sets,...meta}=index[j],{id,...extra}=body[j]
+   const {sets,affiliations,...meta}=index[j],{id,sections,...extra}=body[j]
+   assert.deepEqual(affiliations,edition?.papers[id]?.authors)
+   assert.deepEqual(sections,edition?.papers[id]?.sections)
    assert.equal(id,c.ids[j])
    assert.deepEqual({...meta,...extra},{...p,...c.guideData?.entries[id]})
    assert.deepEqual(text[j],[id,p.b||'',p.zh||'',p.q||'',p.g||''])

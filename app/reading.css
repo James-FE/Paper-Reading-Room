@@ -1,0 +1,23 @@
+#workplaces details{margin:6px 0;background:var(--soft);border-radius:7px}
+#workplaces summary{font-size:13px;padding:6px 8px;font-weight:500}
+#workplaces details:not([open]) summary::after{transform:rotate(45deg)}
+#workplaces input[type=search]{font:inherit;font-size:14px;border:1px solid var(--line);background:white;width:100%;padding:6px;border-radius:5px}
+#workplaces .choices{max-height:193px;overflow:auto;padding:0 5px 6px;overflow-wrap:anywhere}
+#workplaces small{color:var(--mut);display:block;font-size:12px;margin-top:5px}
+.org-list,.org-evidence,.english-section{min-width:0;overflow-wrap:anywhere}
+.org-list{margin:5px 0 12px;font-size:14px;line-height:1.6;color:#485371}
+.org-evidence{padding:8px 12px;background:var(--soft);border-radius:8px;margin:6px 0;font-size:13px;line-height:1.9}
+.org-list small,.english-section .origin{font-size:12px;color:var(--mut)}
+.org-list sup,#authors sup{font-size:11px;color:var(--accent);font-weight:600;margin:0 2px}
+.org-list a,.english-section a{display:inline;color:var(--accent);white-space:normal}
+.org-list a:hover,.english-section a:hover{text-decoration:underline}
+.english-section{border-top:1px solid var(--line);padding:0 0 2px}
+.english-section summary{display:flex;align-items:center;gap:10px;list-style:none;font-weight:600;cursor:pointer;padding:14px 0;line-height:1.45}
+.english-section summary::-webkit-details-marker{display:none}
+.english-section summary small{font-size:12px;color:var(--mut);font-weight:400;white-space:nowrap}
+.english-section summary::after{content:'';width:7px;height:7px;flex-shrink:0;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-4px 4px 0 auto}
+.english-section[open] summary::after{transform:rotate(225deg);margin-top:3px}
+.english-section .paragraphs{font-size:1.0625rem;line-height:1.8;margin:12px 0}
+.english-section .paragraphs p{margin:0 0 .95em}
+.english-section .origin{line-height:1.7;margin-bottom:10px}
+#facets button{max-width:100%;white-space:normal;overflow-wrap:anywhere}

@@ -113,6 +113,7 @@ function restorePosition(pos){
    let el=$(id);el.value=pos[id]||'';if(el.selectedIndex===-1)el.selectedIndex=0
   }
   if(activeSet.rows){
+   restoreAffiliations(pos.team);
    const r=panelSelections();
    for(const key of teamInputs)if(Number.isSafeInteger(pos.team?.[key])&&pos.team?.[key]>0&&(activeSet.hasOrgs||key.endsWith('Authors')))r[key]=pos.team?.[key];
    if(activeSet.hasOrgs&&pos.team?.unknown===true)r.unknown=true;
