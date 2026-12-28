@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {facts,checked} from '../app/research-facts.js'
 import {dirname} from 'node:path'
 import {loadCatalog,encode,legacy,digest} from './catalog/load.mjs'
 const read=f=>fs.readFileSync(f,'utf8')
@@ -50,9 +51,9 @@ export function compile({collections},write){
  })
  const root=asset('directory',{manifest,legacy,lookup})
  const html=read('app/index.html')
-  .replace('/* CLOUD_STYLE */',()=>read('app/sync.css')+'\n'+read('app/backup.css'))
+  .replace('/* CLOUD_STYLE */',()=>read('app/sync.css')+'\n'+read('app/backup.css')+'\n'+read('app/reproducibility.css'))
   .replace('/* CLOUD_CODE */',()=>read('app/sync.js')+'\n'+read('app/backup.js'))
-  .replace('/* LIBRARY */',()=>hash+'\n'+read('app/tags.js')+'\n'+read('app/team.js')+'\n'+read('app/cogsci-flash.js')+'\n'+read('app/library.js'))
+  .replace('/* LIBRARY */',()=>hash+'\n'+read('app/tags.js')+'\n'+read('app/team.js')+'\nconst researchFacts='+encode(facts)+',researchDate='+encode(checked)+';\n'+read('app/reproducibility.js')+'\n'+read('app/cogsci-flash.js')+'\n'+read('app/library.js'))
   .replace('<!-- MANIFEST -->',()=>'<meta name="catalog" content="'+root+'">')
  new Function('return (async()=>{'+html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'))+'})')
  return hash+'\n'+read('worker/index.js').replace("'SITE_HTML'",()=>JSON.stringify(html))

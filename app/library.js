@@ -534,6 +534,7 @@ function agendaFacets(bar){
  if(authors)chip(authors,()=>setTeam({...activeSet.team,minAuthors:null,maxAuthors:null}));
  if(orgs)chip(orgs,()=>setTeam({...activeSet.team,minOrgs:null,maxOrgs:null,unknown:false}));
  const r=activeSet.team;
+ for(const k of r?.repro||[])chip(reproLabels[k],()=>setTeam({...r,repro:r.repro.filter(v=>v!==k)}));
  if(r?.rating)chip('评分 · '+Array.from($('rating').options).find(o=>o.value===r.rating).textContent,()=>setTeam({...r,rating:''}));
  if(r?.venueTrack)chip(activeSet.venueTracks[r.venueTrack],()=>setTeam({...r,venueTrack:''}));
  if(r?.cycle)chip(activeSet.cycles[r.cycle],()=>setTeam({...r,cycle:''}));

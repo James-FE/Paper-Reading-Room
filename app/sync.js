@@ -116,6 +116,7 @@ function restorePosition(pos){
    const r=panelSelections();
    for(const key of teamInputs)if(Number.isSafeInteger(pos.team?.[key])&&pos.team?.[key]>0&&(activeSet.hasOrgs||key.endsWith('Authors')))r[key]=pos.team?.[key];
    if(activeSet.hasOrgs&&pos.team?.unknown===true)r.unknown=true;
+   r.repro=researchFacts[activeSet.collectionId]&&Array.isArray(pos.team?.repro)?Object.keys(reproLabels).filter(k=>pos.team.repro.includes(k)):[];
    setTeam(r)
   }
   if(activeSet.programGroups)restoreProgram(pos.programSession,pos.cycle);

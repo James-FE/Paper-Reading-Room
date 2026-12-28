@@ -274,6 +274,7 @@ header{gap:22px}.search{flex:1;max-width:520px;width:auto;min-width:165px}.topto
 <input id="maxOrgs" type="number" min="1" inputmode="numeric" placeholder="最多" aria-label="最多机构数"></div>
 <label><input id="unknownOnly" type="checkbox">仅看机构未知</label></fieldset>
 <p id="teamHint"></p><section id="ratingBlock"><div class="caption">兴趣评分</div><div class="rating"><label class="sel"><select id="rating" aria-label="兴趣评分筛选"><option value="">全部评分</option><option value="none">未评分</option><option value="any">已评分</option><option value="high">8–10 分</option><option value="mid">5–7 分</option><option value="low">1–4 分</option></select></label></div></section>
+<fieldset id="researchGroup" hidden></fieldset>
 <output id="teamPreview" aria-live="polite"></output>
 <div class="team-actions"><button type="button" id="teamClear">清空</button><button type="submit" id="teamApply">应用</button></div>
 </form></details>
@@ -368,6 +369,7 @@ function teamLabel(p){
  return (p.authorCount?p.authorCount+' 位作者':'作者未知')+' · '+(p.orgCount?'约 '+p.orgCount+' 家机构':'机构未知')
 }
 function match(p,range=activeSet.team){
+ if(!researchMatch(studyFor(p),range?.repro))return false;
  if(!teamMatches(p,range)||!checkScore(p,range?.rating||''))return false;
  if(range?.venueTrack&&p.k!==range.venueTrack)return false;
  if(activeSet.programGroups){
@@ -500,7 +502,7 @@ function detail(){
   try{
    const full=await detailsFor(activeSet,p);
    if(pane!==$('readingText')||p!==current)return;
-   pane.innerHTML=brief(full)+'<div class="abstract">'+abstracts(full)+'</div>'
+   pane.innerHTML=brief(full)+researchDetail(p)+'<div class="abstract">'+abstracts(full)+'</div>'
   }catch{
    if(pane!==$('readingText'))return;
    pane.innerHTML='<button class="btn">摘要加载失败，点击重试</button>';

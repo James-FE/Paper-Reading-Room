@@ -92,6 +92,8 @@ class Cache:
     def get(self, url, pdf=False):
         host = urlsplit(url).hostname
         if urlsplit(url).scheme != "https" or host not in PDF_HOSTS | {
+            "escholarship.org",
+            "api.osf.io",
             "api.openalex.org",
             "raw.githubusercontent.com",
             "arxiv.org",
