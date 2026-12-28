@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {join} from 'node:path'
 import {parseArgs} from 'node:util'
+import {access,reader,deployments} from './catalog-access.mjs'
 import {compile} from '../compile.mjs'
 import {digest,loadCatalog} from '../catalog/load.mjs'
 
@@ -11,12 +12,20 @@ const api='https://api.github.com/repos/James-FE/Paper-Reading-Room/environments
 const isHash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)
 const pathFor=sha=>'/catalog/directory/'+sha+'.json'
 
-export function inventory(root='dist/assets'){
+export function checkSection(part,id,kind){
+ assert(part.paperId===id&&part.id===id+'/'+kind)
+ assert(Array.isArray(part.paragraphs)&&part.paragraphs.every(p=>typeof p==='string'&&p.trim()))
+ assert(part.paragraphs.length&&digest(part.paragraphs.join('\n\n'))===part.fingerprint)
+}
+
+export function inventory(root=join(process.env.CATALOG_DIST||'dist','assets')){
  const expected=new Map()
  const worker=compile(loadCatalog(),(k,v)=>expected.set(k,v))
- assert.equal(worker===fs.readFileSync('dist/server/index.js','utf8'),true,'Stale build')
+ assert.equal(worker===fs.readFileSync(join(root,'..','server/index.js'),'utf8'),true,'Stale build')
  const directory=[...expected.keys()].find(k=>k.startsWith('/catalog/directory/')).split('/').pop().slice(0,64)
- const paths=new Set()
+ const paths=new Set(),directories=[],reading=new Set()
+ let size=0
+ assert(!fs.lstatSync(root).isSymbolicLink())
  for(const file of fs.readdirSync(root,{recursive:true})){
   const name=join(root,file),stat=fs.lstatSync(name)
   assert(!stat.isSymbolicLink())
@@ -25,19 +34,40 @@ export function inventory(root='dist/assets'){
   assert(/^\/catalog\/(?:[a-z0-9-]+\/)+[a-f0-9]{64}\.json$/.test(path))
   const bytes=fs.readFileSync(name)
   assert(path.endsWith('/'+digest(bytes)+'.json'))
+  size+=bytes.length
   paths.add(path)
+  if(path.startsWith('/catalog/directory/'))directories.push(path)
   if(!path.includes('/detail/'))continue
   for(const row of JSON.parse(bytes))for(const s of row.sections||[]){
    if(!s.hash)continue
    assert(isHash(s.hash))
    const part=JSON.parse(fs.readFileSync(join(root,'catalog/reading',s.hash+'.json')))
-   assert(part.paperId===row.id && part.id===row.id+'/'+s.kind)
-   assert(part.paragraphs.length && digest(part.paragraphs.join('\n\n'))===part.fingerprint)
+   checkSection(part,row.id,s.kind)
+   reading.add(s.hash)
    expected.set('/catalog/reading/'+s.hash+'.json',null)
   }
  }
  for(const path of expected.keys())assert(paths.has(path),'Missing catalog resource')
- return {directory,paths}
+ // Follow retained editions too. members and legacy are Worker references
+ // covered by compile above, not links from a directory JSON.
+ const read=path=>{
+  assert(paths.has(path),'Missing retained resource')
+  return JSON.parse(fs.readFileSync(join(root,path)))
+ }
+ for(const index of directories){
+  const {manifest,lookup,legacy}=read(index)
+  assert(manifest.some(m=>m.collectionId===legacy))
+  for(const path of lookup)assert(paths.has(path))
+  for(const item of manifest){
+   const info=read(item.path)
+   const ids=info.pages.flatMap(read).map(p=>p.paperId??p.d)
+   assert(ids.length===item.count&&new Set(ids).size===ids.length&&ids.every(Boolean))
+   for(const rows of [info.details.flatMap(read).map(p=>p.id),info.search.flatMap(read).map(p=>p[0])])
+    assert(rows.length===ids.length&&rows.every((id,i)=>id===ids[i]),'Paper index mismatch')
+  }
+ }
+ assert([...paths].filter(p=>p.startsWith('/catalog/reading/')).length===reading.size)
+ return {directory,paths,size,reading:reading.size,directories:directories.sort().map(p=>p.slice(-69,-5))}
 }
 
 export function variableStore(token,request=fetch){
@@ -66,10 +96,20 @@ export async function verifyAndSync({directory,paths},store,live,get,apply=false
  const active=await live()
  assert(isHash(active)&&paths.has(pathFor(active)),'Active directory not retained')
  assert(old===null||old===active||old===directory,'Another catalog transition is pending')
- for(const path of paths){
-  const bytes=await get(path)
-  assert(path.endsWith('/'+digest(bytes)+'.json'),'Remote content mismatch')
+ const queue=paths.values()
+ let failure
+ async function worker(){
+  while(!failure){
+   const {value:path,done}=queue.next()
+   if(done)return
+   try{
+    const bytes=await get(path)
+    assert(path.endsWith('/'+digest(bytes)+'.json'),'Remote content mismatch')
+   }catch{failure??=Error('Remote asset rejected '+path)}
+  }
  }
+ await Promise.all(Array.from({length:4},worker))
+ if(failure)throw failure
  assert(await live()===active && await store.read()===old,'Concurrent change')
  if(old===directory)return 'Already synchronized'
  if(!apply)return 'Verified; sync required'
@@ -78,37 +118,55 @@ export async function verifyAndSync({directory,paths},store,live,get,apply=false
  return 'Synchronized'
 }
 
+let phase='Local integrity'
 async function main(){
- const {values:v}=parseArgs({options:{origin:{type:'string'},'dry-run':{type:'boolean'},sync:{type:'boolean'}}})
+ const start=Date.now()
+ const {values:v}=parseArgs({options:{
+  origin:{type:'string'},'dry-run':{type:'boolean'},verify:{type:'boolean'},sync:{type:'boolean'}
+ }})
+ assert([v.sync,v.verify,v['dry-run']].filter(Boolean).length<=1)
  const plan=inventory()
- console.log('Expected',plan.directory,'files',plan.paths.size)
- if(v['dry-run']){assert(!v.sync);return}
- assert(/^https:\/\/kdd2026-paper-desk\.[a-z0-9-]+\.workers\.dev$/.test(v.origin),'Specify the trusted main origin')
- const store=variableStore(process.env.GITHUB_TOKEN)
- const {chromium}=await import('playwright')
- const browser=await chromium.launch({headless:false,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|API_KEY|SITE_SETTINGS)/i.test(k)))})
- try{
-  const context=await browser.newContext()
-  const page=await context.newPage()
-  // Authenticate on a resource, never open the reader or sync personal records.
-  const login=v.origin+pathFor(plan.directory)
-  await page.goto(login)
-  await page.waitForURL(login,{timeout:180000})
-  const get=async path=>{
-   const res=await context.request.get(v.origin+path,{maxRedirects:0,timeout:20000})
-   try{assert(res.status()===200,'Access or resource check failed');return await res.body()}
-   finally{await res.dispose()}
+ const {paths,...summary}=plan
+ console.log('Local integrity PASS',JSON.stringify({...summary,files:paths.size}))
+ if(v['dry-run'])return
+
+ const origin=v.origin??process.env.CATALOG_ORIGIN
+ const stats={logins:0,requests:0,githubReads:0,writes:0}
+ phase='GitHub authorization'
+ const store=variableStore(process.env.GITHUB_TOKEN,(url,options)=>{
+  if(options.method==='GET')stats.githubReads++
+  else{
+   assert(v.sync)
+   stats.writes++
   }
-  const live=async()=>{
-   const html=(await get('/')).toString()
-   const tags=[...html.matchAll(/<meta name="catalog" content="\/catalog\/directory\/([a-f0-9]{64})\.json">/g)]
-   assert(tags.length===1)
-   return tags[0][1]
-  }
-  console.log(await verifyAndSync(plan,store,live,get,v.sync))
- }finally{await browser.close()}
+  return fetch(url,options)
+ })
+ phase='Access login'
+ const get=reader(origin,await access(origin,stats),stats)
+ let baseline,active
+ const live=async()=>{
+  phase='Worker deployments'
+  const snapshot=await deployments()
+  if(baseline)assert.deepEqual(snapshot,baseline)
+  baseline=snapshot
+  phase='Active catalog'
+  const html=(await get('/')).toString()
+  const tags=[...html.matchAll(/<meta name="catalog" content="\/catalog\/directory\/([a-f0-9]{64})\.json">/g)]
+  assert(tags.length===1)
+  active=tags[0][1]
+  phase='Catalog compatibility or GitHub variable'
+  return active
+ }
+ phase='GitHub variable lookup'
+ const result=await verifyAndSync(plan,store,live,async path=>{
+  phase='Remote assets'
+  return get(path)
+ },v.sync)
+ console.log(JSON.stringify({active,versions:baseline.map(([,id])=>id.slice(0,8)),
+  verified:paths.size,reading:plan.reading,variable:result,...stats,elapsedMs:Date.now()-start}))
 }
-if(import.meta.main)main().catch(()=>{
- console.error('Verification or sync incomplete. Check login, assets, variable and readback before retrying.')
+if(import.meta.main)main().catch(error=>{
+ if(/^Remote asset rejected \/catalog\/[a-z0-9\/-]+\.json$/.test(error.message))phase=error.message
+ console.error(phase+' failed. Check login, versions, assets and variable readback before retrying.')
  process.exitCode=1
 })
