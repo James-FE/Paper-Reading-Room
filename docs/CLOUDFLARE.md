@@ -26,8 +26,11 @@
 
 ```powershell
 npm.cmd run check
+# M1.9-C 在此按下方说明加入已核验的私有章节，再执行 dry-run
 npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc --dry-run
 ```
+
+**M1.9-C 及以后**请先按[正文构建说明](../scripts/catalog/reading/README.md)检查分片。干净构建有章节指针，不附带章节正文。加入正文后重跑构建会清空这些文件。目录指纹相同也要单独验证正文。
 
 1. 在 `dist/assets/catalog/directory/` 找到新索引，文件名去掉 `.json` 即 `directory`。确认本次修改需要切换目录。保留上一目录版本，先安排旧页面和回退所需的资源。直接替换同名服务可能导致旧页面缺片。
 2. 核对目标账号、私有服务名与无公开入口的配置。**仅在已获目录发布授权时**，用 `npx.cmd wrangler@4.177.0 deploy --config cloudflare/catalog.jsonc` 发布目录。确认部署版本和索引及分片可读。若采用另一个服务名，须同时规划主站绑定、仓库模板和私有配置的变更，单改私有配置会被发布模块拒绝。

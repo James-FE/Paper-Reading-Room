@@ -20,7 +20,9 @@ function adapt(p,c,i){
   row.signals=p.top[0];
  }
  if(c.collectionId==='cogsci-2026')row.slot=programSlot(p.program);
- row.w=[row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,row.slot?.id,c.cycles?.[row.c],c.venueTracks?.[p.k],...appearances(row,c).flatMap(a=>[a.label,a.en,a.info])].join('\n').toLowerCase();
+ if(c.institutions||c.adapter==='kdd')indexAffiliations(row,c)
+ else row.org=''
+ row.w=[row.org,row.t,row.alt,row.b,row.a,d,doi,row.z,row.zh,row.q,row.g,...row.top.flat(),...(row.signals||[]),row.program,row.slot?.id,c.cycles?.[row.c],c.venueTracks?.[p.k],...appearances(row,c).flatMap(a=>[a.label,a.en,a.info])].join('\n').toLowerCase();
  return row
 }
 
@@ -534,6 +536,7 @@ function agendaFacets(bar){
  if(authors)chip(authors,()=>setTeam({...activeSet.team,minAuthors:null,maxAuthors:null}));
  if(orgs)chip(orgs,()=>setTeam({...activeSet.team,minOrgs:null,maxOrgs:null,unknown:false}));
  const r=activeSet.team;
+ affiliationChips(r,chip)
  for(const k of r?.repro||[])chip(reproLabels[k],()=>setTeam({...r,repro:r.repro.filter(v=>v!==k)}));
  if(r?.rating)chip('评分 · '+Array.from($('rating').options).find(o=>o.value===r.rating).textContent,()=>setTeam({...r,rating:''}));
  if(r?.venueTrack)chip(activeSet.venueTracks[r.venueTrack],()=>setTeam({...r,venueTrack:''}));
