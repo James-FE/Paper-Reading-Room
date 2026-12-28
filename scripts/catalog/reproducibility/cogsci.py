@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import subprocess
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 from datetime import date
 from xml.etree import ElementTree
 
@@ -269,6 +269,12 @@ def osf_projects(items, out, offline):
     return by_id
 
 
+def check_public_links(payload):
+    for url in re.findall(r'https?://[^"]+', payload, re.I):
+        if not url.startswith("https://") or re.search(r"[?#@\\]", unquote(url)):
+            raise ValueError("Unsafe link in public projection")
+
+
 def export(items, out, offline):
     from survey import survey, kdd_facts
 
@@ -304,6 +310,7 @@ def export(items, out, offline):
         body = ",\n".join("  " + encode(key) + ":" + encode(value) for key, value in entries.items())
         parts.append(encode(name) + ":{\n" + body + "\n}")
     compact = "{\n" + ",\n".join(parts) + "\n}"
+    check_public_links(compact)
     source = f'export const checked="{date.today().isoformat()}"\nexport const facts=' + compact + "\n"
     (out / "research-facts.js").write_text(source, "utf8", newline="\n")
     print("Processed", len(rows), "metadata", len(meta), "KDD", len(prior))

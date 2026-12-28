@@ -3,7 +3,7 @@ from unittest.mock import patch
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-from cogsci import matches, links, official_items, repositories, osf_projects
+from cogsci import check_public_links, matches, links, official_items, repositories, osf_projects
 from survey import survey, project_facts
 
 PAPER = dict(
@@ -69,3 +69,69 @@ class SurveyTests(unittest.TestCase):
         self.assertNotIn("recruit", f)
         self.assertIn("OpenAI API", f["needs"])
         self.assertEqual(f["compute"], ["GPU · NVIDIA A100"])
+
+    def test_public_link_parameters(self):
+        check_public_links('["https://osf.io/abcde"]')
+        for suffix in ("?view_only=secret", "%3ftoken%3dsecret", "#access", "%23secret"):
+            with self.assertRaises(ValueError):
+                check_public_links('["https://osf.io/abcde' + suffix + '"]')
+
+    def test_seed_versions_are_distinct(self):
+        text = "We evaluated on SEED-VIG, SEED-DV, SEED-IV, SEED-V and SEED."
+        f = survey(PAPER, docs(text), [], {})["facts"]
+        self.assertEqual([n for n, _ in f["data"]], ["SEED-VIG", "SEED-DV", "SEED-IV", "SEED-V", "SEED"])
+
+    def test_behavior_requires_participant_or_design_context(self):
+        for text in (
+            "Subject to constraints",
+            "Subject-verb agreement",
+            "Korean subject honorification",
+            "The grammatical subjects of verbs",
+            "Distillation subjects models to bias",
+            "Cross-subject EEG decoding",
+            "Subject-specific cues",
+            "across subjects",
+        ):
+            r = survey(dict(PAPER, t=text), docs(text), [], {})
+            self.assertNotIn("行为实验", r["facts"].get("types", []), text)
+        for text in (
+            "A within-subjects study",
+            "Human subjects completed trials",
+            "Subjects were recruited",
+            "Cross-subject EEG decoding. Participants judged images.",
+        ):
+            self.assertIn("行为实验", survey(PAPER, docs(text), [], {})["facts"]["types"])
+
+    def test_title_is_separate_evidence(self):
+        p = dict(PAPER, t="LLM surprisal in latent modeling")
+        r = survey(p, docs("We examine reading."), [], {})
+        self.assertIn("语言模型", r["facts"]["types"])
+        self.assertEqual(r["evidence"]["语言模型"]["section"], "title")
+
+    def test_readme_limits_override_entry_and_materials(self):
+        claim = next(links(docs(PAPER["b"])))
+        project = dict(
+            link=claim["url"], claim=claim, files=["analysis.ipynb", "stimuli/task.jpg", "data/exp1.csv"]
+        )
+
+        def check(text):
+            return survey(PAPER, docs("Study."), [dict(project, readme=text)], {})["facts"]
+
+        f = check(
+            "Export your OpenAI API key. For privacy this repository includes only three synthetic dialogue examples rather than the full original human-participant transcripts."
+        )
+        self.assertIn("隐私", f["barrier"])
+        self.assertIn("OpenAI API", f["needs"])
+        self.assertEqual(f["dataScope"], "examples")
+        self.assertTrue(f["code"] and f["data"][0][1])
+        self.assertNotIn("priority", f)
+        for text in (
+            "Only synthetic samples are available.",
+            "The original data are not publicly available.",
+        ):
+            self.assertNotIn("priority", check(text))
+        self.assertTrue(check("Synthetic examples are provided alongside the full dataset.")["priority"])
+        project["files"] = ["analysis.ipynb", "data/fig1.json"]
+        self.assertNotIn("priority", check(""))
+        project["files"].append("data/exp1234.csv")
+        self.assertTrue(check("")["priority"])

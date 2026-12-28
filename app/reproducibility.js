@@ -2,7 +2,7 @@
 const reproLabels={code:'有官方代码',data:'有公开数据',materials:'有公开实验材料',priority:'优先调查候选',barrier:'存在明确复现障碍'}
 const studyFor=p=>researchFacts[activeSet.collectionId]?.[p.d]
 function researchMatch(study,filters){
- return !filters?.length||!!study&&filters.every(k=>k==='data'?study.data?.some(([,url])=>url):k==='materials'?study.materialLink:study[k])
+ return !filters?.length||!!study&&filters.every(k=>k==='data'?study.dataScope!=='examples'&&study.data?.some(([,url])=>url):k==='materials'?study.materialLink:study[k])
 }
 function initResearch(){
  const group=$('researchGroup')

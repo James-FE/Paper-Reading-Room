@@ -6,9 +6,9 @@ from urllib.parse import quote
 
 # These are topic and method cues. They do not prove that a resource is available.
 CUES = {
-    "行为实验": r"\b(?:participants?|subjects?|behavioral experiments?|human judgments?|respondents?|online experiments?|psychophysical|questionnaires?|behavioral studies|human raters?)\b",
+    "行为实验": r"\b(?:participants?|(?:within|between)[- ]subjects?|human subjects?|subjects were (?:recruited|tested|asked|assigned)|behavioral experiments?|human judgments?|respondents?|online experiments?|psychophysical|questionnaires?|behavioral studies|human raters?)\b",
     "语言模型": r"\b(?:LLMs?|VLMs?|MLLMs?|large (?:vision[- ]|multimodal )?language models?|large multimodal models?|GPT-?[34o5][\w.-]*|ChatGPT|language models?|vision.language models?)\b",
-    "计算模型": r"\b(?:computational (?:models?|modeling)|neural (?:networks?|models?)|bayesian models?|deep learning|transformers?|reinforcement learning|classification model|regression model|encoder|model training|predictive models?|fine-tun\w+|we (?:train|fit|propose|develop|introduce)(?:ed)? [^.]{0,38}(?:model|network))\b",
+    "计算模型": r"\b(?:latent modeling|computational (?:models?|modeling)|neural (?:networks?|models?)|bayesian models?|deep learning|transformers?|reinforcement learning|classification model|regression model|encoder|model training|predictive models?|fine-tun\w+|we (?:train|fit|propose|develop|introduce)(?:ed)? [^.]{0,38}(?:model|network))\b",
     "recruit": r"\b(?:participants (?:experienced|responded|provided|solved|listened|decided)|(?:we|study) recruited \d+ [\w -]{0,28}(?:students|participants|adults)|we (?:recruited|tested|surveyed)\s+(?:\d+|[a-z-]+ )?(?:\s*(?:adult|child|human|native|online|student|english|speaking)\w*)*\s*(?:participants?|subjects?|children|adults?|students?|speakers?)|(?:\d+\s+)?(?:participants|children|adults|infants) (?:were (?:recruited|asked|assigned|tested|presented)|completed|judged|rated|performed|played|learned|read|saw|viewed|watched|chose|selected|made|reported|evaluated))\b",
     "问卷": r"\b(?:questionnaires?|survey items?|language background survey|cross-sectional survey|self-report scales?)\b",
     "刺激物": r"\b(?:stimuli|stimulus (?:set|presentation|materials?)|experimental items)\b",
@@ -23,7 +23,7 @@ CUES = {
     "request": r"\b(?:access|(?:the |our )?data(?:set)?) (?:is |are )?available (?:only )?upon (?:reasonable )?request\b",
 }
 NAMES = re.compile(
-    r"\b(?:CHILDES|BabyLM|CANDOR|ImageNet|MNIST|CIFAR-?(?:10|100)|DEAP|SEED(?:-IV|-V)?|DREAMER|COCO|MemCat|THINGS-EEG|GLUE|MMLU|GSM8K|HumanEval|GPQA|AIME|BBH|WordNet|WikiText-103|Provo Corpus|Natural Stories|BNC|LAION-400M|LibriSpeech|Common Voice|Algonauts 2025|AVA dataset|KaggleERN)\b"
+    r"\b(?:CHILDES|BabyLM|CANDOR|ImageNet|MNIST|CIFAR-?(?:10|100)|DEAP|SEED(?:-[A-Z][A-Z0-9]*)*|DREAMER|COCO|MemCat|THINGS-EEG|GLUE|MMLU|GSM8K|HumanEval|GPQA|AIME|BBH|WordNet|WikiText-103|Provo Corpus|Natural Stories|BNC|LAION-400M|LibriSpeech|Common Voice|Algonauts 2025|AVA dataset|KaggleERN)\b"
 )
 DATA_FILES = r"(?:^|/)(?:data/(?:human_consensus|filtered_annotations|personalitybench)|data/(?:exp\d+|fig\d+|entropy_data)|datasets?/[^/]+|corpus_data/|human_[^/]*gameplay|analyzed_trajectory/|graded scores|results_merged/|results_zipf|GPT_partialPooling_data|.*(?:responses|participant_data|trial_data)).*\.(?:jsonl?|csv|tsv|pkl|xlsx?|rds|txt)$"
 MATERIALS = {
@@ -76,6 +76,33 @@ def signals(docs):
                 ):
                     result["data:" + m[0]] = dict(url=url, page=page, context=around)
     return result
+
+
+def readme_constraints(readme, facts, proof):
+    """Keep availability and method requirements distinct from repository visibility."""
+    text = " ".join(readme.split())
+    if re.search(r"\bOpenAI(?: API|_API_KEY)\b", text, re.I):
+        facts["needs"] = ["OpenAI API"]
+        proof["API"] = "README"
+    examples = re.search(r"\bonly (?:\w+ ){0,2}synthetic (?:\w+ ){0,2}(?:examples?|samples?)\b", text, re.I)
+    if examples:
+        facts["dataScope"] = "examples"
+        proof["dataScope"] = "README"
+    if examples and re.search(
+        r"\bprivacy\b[^.]{0,180}\b(?:original|full)\b[^.]{0,55}\btranscripts?\b", text, re.I
+    ):
+        facts["barrier"] = "受隐私限制，完整真人对话转录未公开，仓库仅提供合成示例。"
+    elif re.search(
+        r"\b(?:original|raw|core|participant|full|study|research) (?:data(?:set)?|transcripts?) "
+        r"(?:(?:is|are) (?:not (?:publicly )?(?:available|released|shared)|private)|cannot be (?:shared|released))\b",
+        text,
+        re.I,
+    ):
+        facts["barrier"] = "作者说明原始研究数据受限，需核实替代数据。"
+    elif re.search(r"access is available upon request|ApplicationForm/apply_form", text, re.I):
+        facts["barrier"] = "部分研究数据须申请访问，先核实授权范围。"
+    if "barrier" in facts:
+        proof["barrier"] = "README"
 
 
 def project_facts(project):
@@ -155,10 +182,16 @@ def project_facts(project):
         facts["project"] = url
     else:
         facts["resource"] = url
+    readme = project.get("readme", "")
+    readme_constraints(readme, facts, proof)
+
+    def figure(path):
+        return bool(re.search(r"(?i)(?:^|/)fig(?:ure)?[_-]?\d+", path))
+
     data = next(
         (
             f
-            for f in sorted(paths, key=len)
+            for f in sorted(paths, key=lambda path: (figure(path), len(path)))
             if re.search(DATA_FILES, f, re.I)
             and not re.search(
                 r"(?i)description|graded scores|location|label[s]?\.csv|submission|example|example_data|placeholder|template|config|README",
@@ -169,7 +202,17 @@ def project_facts(project):
     )
     if data:
         proof["data"] = data
-        label = "图表数据" if re.search(r"/fig\d+", data) else "公开数据文件"
+        if facts.get("dataScope") == "examples":
+            count = re.search(r"\bonly (\w+) synthetic dialogue examples\b", " ".join(readme.lower().split()))
+            number = count[1] if count else ""
+            digits = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
+            number = digits.get(number, number)
+            label = f"{number} 个合成对话示例" if number.isdecimal() else "合成示例"
+        elif figure(data):
+            facts["dataScope"] = "figures"
+            label = "图表数据"
+        else:
+            label = "公开数据文件"
         target = (
             project["link"] + "/blob/HEAD/" + quote(data)
             if "github.com/" in url and "participant" not in data.lower()
@@ -182,10 +225,6 @@ def project_facts(project):
             proof[kind] = f
             facts.setdefault("materials", []).append(kind)
             facts["materialLink"] = url
-    readme = project.get("readme", "")
-    if re.search(r"(?i)access is available upon request|ApplicationForm/apply_form", readme):
-        facts["barrier"] = "部分研究数据须申请访问，先核实授权范围。"
-        proof["barrier"] = "README"
     if code.get("dependency_paths"):
         facts["dependencies"] = code["dependency_paths"][:2]
     return facts, proof
@@ -193,6 +232,9 @@ def project_facts(project):
 
 def survey(p, docs, projects, meta):
     clues = signals(docs)
+    for kind in ("行为实验", "计算模型", "语言模型"):
+        if kind not in clues and (match := re.search(CUES[kind], p["t"], re.I)):
+            clues[kind] = dict(value=match[0], url=p["url"], page=0, section="title", context=p["t"])
     facts = {}
     if len(docs) > 1:
         facts["pdf"] = docs[1][0]
@@ -233,7 +275,9 @@ def survey(p, docs, projects, meta):
     compute = [k + " · " + clues[k]["value"] for k in ("GPU", "设备显存", "耗时") if k in clues]
     if compute:
         facts["compute"] = compute
-    needs = [clues["API"]["value"]] if "API" in clues else []
+    needs = facts.get("needs", [])
+    if "API" in clues and clues["API"]["value"] not in needs:
+        needs.append(clues["API"]["value"])
     if "预训练" in clues:
         needs.append("预训练模型")
     if needs:
@@ -244,6 +288,7 @@ def survey(p, docs, projects, meta):
         facts["caution"] = "原文提示需申请访问，先核实许可。"
     elif (
         not facts.get("barrier")
+        and facts.get("dataScope") not in ("examples", "figures")
         and facts.get("code")
         and any(u for _, u in facts.get("data", []))
         and (facts.get("entries") or facts.get("materialLink"))
