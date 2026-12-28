@@ -65,22 +65,24 @@
 
 ### 本机流程
 
-只在可信、已审查的目标提交运行。先按[目录升级](CLOUDFLARE.md)生成 dist/server 和完整 dist/assets。涉及私有正文时按该会议的说明保留旧资源、核实许可并完成独立暂存校验。不得将私人目录提交到 Git。暂存后不要重新构建。
+只在已审查的目标提交运行。先按[目录升级](CLOUDFLARE.md)生成完整 dist，保留旧版资源及回退点。涉及正文时先完成许可和独立暂存检查。暂存后不要重新构建。可设置 CATALOG_DIST 指向已有 dist 目录，必须同时包含匹配的 server/index.js 和 assets。不要将私人目录提交到 Git。
+
+离线运行 `npm run catalog:check` 核对源码、Worker、所有分片哈希、保留索引的论文顺序和正文指纹。members 和 legacy 也按编译产物校验。仅在明确授权后单独执行原有私有目录上传流程。若不确定是否已上传，先只读检查。
+
+线上操作需要以下本机准备。
+
+- 使用项目 Node 环境，在可信终端准备 Wrangler 4.177.0（npx 离线缓存），检查登录账号及两个 Worker 的部署读取权限。
+- 安装官方 [cloudflared](https://developers.cloudflare.com/cloudflare-one/tutorials/cli/)，加入 PATH 或将 CLOUDFLARED_BIN 设为其可信绝对路径。设 CATALOG_ORIGIN 为核实的主站 workers.dev HTTPS 地址，不带尾斜杠，也可追加 `-- --origin "$origin"`。按需启用 NODE_USE_ENV_PROXY=1。
+- 通过进程环境 GITHUB_TOKEN 提供本仓库 production 普通变量所需的 Environments 权限。只读核验只需读权限，同步需要写权限。不要将凭证写入命令或仓库。
 
 ```powershell
-node scripts/deploy/catalog-sync.mjs --dry-run
+npm run catalog:verify
+# 仅在已获配置同步授权后使用，可直接运行，内含完整核验
+npm run catalog:sync
 ```
 
-本命令离线比对源码、Worker、静态目录和正文指纹。正式切换前还需按原流程检查账号、私有目录服务和旧版本回退点。目录升级需独立授权，工具不自行上传。若怀疑已上传，先使用下方只读检查，避免重复部署。只读失败也可能是登录或权限问题，先查明原因。
+Wrangler 登录与 Access 会话独立。首次或缓存过期时，cloudflared 会打开系统默认浏览器，请在六分钟内完成授权，随后自动继续。短期会话由官方 CLI 管理。若超时或中途失效，先重新运行只读核验。若缓存被提前撤销，使用官方 CLI 按会话失效流程重新登录，再核实所有者权限。无需复制 Cookie 或令牌。
 
-```powershell
-node scripts/deploy/catalog-sync.mjs --origin "$origin"
-# 仅在已获配置同步授权后
-node scripts/deploy/catalog-sync.mjs --origin "$origin" --sync
-```
-
-`$origin` 为已核实的主站 workers.dev HTTPS 地址，不带尾斜杠。使用已有 Playwright 和本机 Chromium，在弹出的临时浏览器中完成 Access 登录。不要将会话、Cookie 或令牌写入命令或仓库。本机通过进程环境 GITHUB_TOKEN 访问固定仓库的 production 普通变量。只读需要 Environments 读取权限，同步需要写入权限。Node 使用系统代理的环境可按需启用 NODE_USE_ENV_PROXY=1。
-
-两个模式都通过现有受保护的 /catalog/ 路径核验所有暂存文件，包括保留的旧版文件和英文正文，并在前后检查现行主站索引及变量未变化。仅同步模式可创建或修改这一项变量，并读回核对。变量已一致时跳过写入。暂停并发目录操作，GitHub 接口不提供此流程所需的原子比较更新。异常时不要直接重试写入，先只读检查实际状态。验证只代表该时点，后续若替换了私有目录，需重新核验。
+程序直接请求主站 HTML 和所有暂存文件，最多四路并发，拒绝重定向。请求超时或限流时有限重试，等待过长则停止。核验前后对比两项 Worker 部署、主站索引和普通变量。摘要中 requests 为主站 HTTP 请求次数，githubReads 为变量查询次数，logins 为 CLI 登录发起次数。核验失败时检查对应路径、权限和版本，保留旧资源。只有同步模式才会在需要时创建或更新变量并读回。若写入结果不明，先只读检查，禁止盲目重试。暂停并发发布，检查和写入不具备事务隔离。
 
 变量就绪后再触发匹配的主站发布。旧主站不读取此变量，发布失败仍保留双版本目录。回退时先恢复已核验的旧主站及对应目录指针，保留双版本资源。若变量指向未完成的另一版本，工具将停止，由所有者核实发布记录并恢复原变量值（首次创建前为不存在）。不修改 Secret。不要在目录切换期间并发审批其他主站提交。

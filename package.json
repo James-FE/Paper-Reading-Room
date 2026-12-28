@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "catalog:check": "node scripts/deploy/catalog-sync.mjs --dry-run",
+    "catalog:verify": "node scripts/deploy/catalog-sync.mjs --verify",
+    "catalog:sync": "node scripts/deploy/catalog-sync.mjs --sync",
     "build": "node scripts/build-local.mjs",
     "validate": "node scripts/validate-artifact.mjs",
     "dev": "node scripts/dev.mjs",
