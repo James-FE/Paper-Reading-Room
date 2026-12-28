@@ -36,7 +36,7 @@ function affiliationOptions(){
    list.innerHTML=visible.map(x=>'<label><input type="checkbox" value="'+esc(x.id)+'" '+(selected.has(x.id)?'checked':'')+'><span>'+esc(x.name)+' · '+x.count+'</span></label>').join('')||
     '<small>无匹配项</small>'
    box.querySelector('summary').textContent=filterTitle[key]+(selected.size?' · '+selected.size:'')
-   if(options.length>visible.length)list.insertAdjacentHTML('beforeend','<small>输入更多文字查找其余选项</small>')
+   if(options.length>visible.length)list.insertAdjacentHTML('beforeend','<small>共匹配 '+options.length+' 项，已显示 '+visible.length+' 项，请输入更多文字缩小范围。</small>')
   }
   box.selection=selected
   box.resetSelection=values=>{
@@ -96,7 +96,7 @@ function showAffiliations(p){
    info.innerHTML+='<div class="org-evidence">'+authors.map((name,i)=>{
     const a=p.affiliations[i]
     if(!a)return ''
-    const flags=(a.flags||[]).map(flag=>({conflict:'机构冲突待核',profile:'档案不一致',overlap:'多版本部分重合'})[flag]).join('、')
+    const flags=(a.flags||[]).map(flag=>({pending:'机构归属待核',conflict:'机构冲突待核',profile:'档案不一致',overlap:'多版本部分重合'})[flag]).join('、')
     return '<div>'+esc(name)+refs(a)+' · '+evidenceLink('https://openalex.org/'+a.work,source[a.grade])+
      (a.profile?' · '+evidenceLink('https://openalex.org/'+a.profile,'OpenAlex 档案'):'')+(flags?' · '+flags:'')+'</div>'
    }).join('')+'<small>机构按作品署名匹配。国家或地区指机构所在地，其他版本仅供核对。</small></div>'

@@ -27,11 +27,64 @@ def heading(s):
             return key
 
 
+# A marker alone is not permission to delete a sentence. Only join broken
+# prose when the entire intervening note and both sides can be identified.
+MARK = r"(?:[*†‡✉⁎]+|\^\([*†‡]+\))"
+CREDIT = r"(?:corresponding authors?|equal contribution|these authors contributed equally(?: to this work)?)"
+NOTE = re.compile(rf"\s*{MARK}\s*{CREDIT}\.?\s*$", re.I)
+LABEL = r"(?:fig(?:ure)?\.?|table)\s*\d+[a-z]?"
+CAPTION = re.compile(rf"(?:\b{LABEL}\s*(?:[|:—–])|^{LABEL}\.(?=\s+\S))", re.I)
+
+
+def contamination(paragraphs):
+    issues = []
+    for p in paragraphs:
+        if CAPTION.search(p):
+            issues.append("caption")
+        if (
+            re.search(rf"{MARK}\s*{CREDIT}\b", p, re.I)
+            or re.fullmatch(rf"(?:{CREDIT}[.:]?|{MARK})", p, re.I)
+            or re.search(rf"(?:^|[.!?]\s+){CREDIT}(?:\s*:|\.$)", p, re.I)
+            or re.search(r"(?:^|\s)[†‡✉⁎]+(?:\s|$)|\s\*+$", p)
+        ):
+            issues.append("author note")
+        if re.search(r"\b\d{4}[A-Z][a-z]+ et al\.|;;\s*[A-Z][a-z]+ et al\.", p):
+            issues.append("broken citations")
+    return list(dict.fromkeys(issues))
+
+
+def join_notes(paragraphs):
+    clean = []
+    for p in paragraphs:
+        if clean and re.match("[a-z]", p):
+            prev = clean[-1]
+            start = NOTE.search(prev)
+            prefix = prev[: start.start()].rstrip() if start else ""
+            if prefix and re.search(r"[a-z0-9)]$", prefix):
+                clean[-1] = prefix + " " + p
+                continue
+            if (
+                len(clean) > 1
+                and re.search(r"[a-z]$", clean[-2])
+                and (
+                    NOTE.fullmatch(prev)
+                    or re.fullmatch(
+                        r"Code for [^.!?]{1,150} available at: (?:https?://)?github\.com/\S+\.", prev
+                    )
+                )
+            ):
+                clean.pop()
+                clean[-1] += " " + p
+                continue
+        clean.append(p)
+    return clean
+
+
 def assess(title, paragraphs, bounded):
     if not bounded or not heading(title) or not paragraphs:
         return "review", ["boundary"]
     text = " ".join(paragraphs)
-    severe = []
+    severe = contamination(paragraphs)
     minor = []
     if not (55 if heading(title) == "conclusion" else 110) <= len(text.split()) <= 2200:
         severe.append("length")
@@ -48,9 +101,7 @@ def assess(title, paragraphs, bounded):
         severe.append("duplicate")
     if re.search(r"Acknowledg(?:e)?ments?\b|https?://|[^\s]@[^\s]", text):
         severe.append("footnote or credits")
-    if re.search(
-        r"(?i)\b(?:table|figure|fig\.)\s*\d+:\s|\b(?:model|method)\s+accuracy\b|(?:\d+\.\d+\s+){4}", text
-    ):
+    if re.search(r"(?i)\b(?:model|method)\s+accuracy\b|(?:\d+\.\d+\s+){4}", text):
         severe.append("layout")
     if not re.search(r'[.!?。][)\]”"’\d]*$', text):
         severe.append("unfinished")
@@ -107,7 +158,7 @@ def xml_sections(data):
         h = div.find("head")
         title = space(inline(h)) if h is not None else ""
         if heading(title):
-            yield title, [p for p in blocks(div) if p], f"TEI · div {n}", True
+            yield title, join_notes([p for p in blocks(div) if p]), f"TEI · div {n}", True
 
 
 def prose(lines):
@@ -117,6 +168,7 @@ def prose(lines):
             not paragraphs
             or (re.search(r'[.!?][)”"]?$', lines[n - 1]) and len(lines[n - 1]) < 47)
             or line.startswith("•")
+            or CAPTION.match(line)
         ):
             paragraphs.append(line)
         elif paragraphs[-1].endswith("-") and line[0].islower():
@@ -147,6 +199,17 @@ def pdf_sections(pages):
     )
     lines = []
     for i, page in enumerate(pages, 1):
+        # Numbered ethics note between two halves of a hyphenated word.
+        if i < len(pages) and re.match(r"[a-z]", pages[i].lstrip()):
+            note = re.search(
+                r"(?<=[a-z]-)\n\d{1,2}\s*(?:This |The |Our )?(?:study|research|experiment|data|code)\b.{1,350}\.\s*$",
+                page,
+                re.S | re.I,
+            )
+            if note and re.search(
+                r"(?i)\b(?:IRB|ethics committee|institutional review board|preregistered)\b", space(note[0])
+            ):
+                page = page[: note.start()]
         for raw in page.splitlines():
             line = space(raw)
             if not line or re.match(r"^(?:arXiv:|(?:Page )?\d{1,3}$)", line) or counts[line] >= 3:
@@ -193,7 +256,7 @@ def pdf_sections(pages):
             stop = False
         if sum(len(line) > 32 and len(line.split()) <= 2 for line in frag) > 1:
             stop = False
-        yield title, prose(frag), f"PDF · p. {page}" + (f"–{last}" if last != page else ""), stop
+        yield title, join_notes(prose(frag)), f"PDF · p. {page}" + (f"–{last}" if last != page else ""), stop
 
 
 def section(pid, src, part):

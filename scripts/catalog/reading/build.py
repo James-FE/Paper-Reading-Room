@@ -261,7 +261,7 @@ def run(args):
     aliases = {}
     for authors in index.values():
         for a in authors:
-            if len(a["institutions"]) != 1:
+            if len(a["institutions"]) != 1 or a.get("blocked"):
                 continue
             iid = a["institutions"][0]["id"].split("/")[-1]
             for alias in a["raw_affiliation_strings"]:

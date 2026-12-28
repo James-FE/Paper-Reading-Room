@@ -10,7 +10,7 @@ const byId=new Map(papers.map(p=>[p.paperId,p.a]))
 test('reading projection preserves every source byline and limits public facts',()=>{
  assert.equal(byId.size,390)
  assert.equal(digest(JSON.stringify([...byId])),reading.signature)
- assert.equal(Object.keys(reading.orgs).length,275)
+ assert.equal(Object.keys(reading.orgs).length,264)
  for(const [id,[name,country,...aliases]] of Object.entries(reading.orgs)){
   assert.match(id,/^I\d+$/)
   assert.ok(name&&!name.includes('@'))
@@ -46,7 +46,7 @@ test('reading projection preserves every source byline and limits public facts',
    }else assert.ok(['quality','license'].includes(s.reason))
   }
  }
- assert.equal(bodies.size,50)
+ assert.equal(bodies.size,48)
 })
 test('clean compile includes affiliations and chapter pointers only in the intended collection',()=>{
  const files=new Map()
@@ -71,4 +71,33 @@ test('clean compile includes affiliations and chapter pointers only in the inten
  }
  assert.equal(count,390)
  assert.throws(()=>compile(catalog,()=>{},{...reading,signature:'bad'}),/byline/)
+})
+
+test('ambiguous evidence is excluded and damaged chapters only link to the source',()=>{
+ const paper=id=>reading.papers['escholarship:'+id]
+ for(const [id,n] of Object.entries({'9t5273rg':1,'76b263jz':1,'3vt6798v':2,'7d11b88v':1,'7zm6k2w9':1,'13p870wk':1})){
+  const pending=paper(id).authors.filter(a=>a?.flags?.includes('pending'))
+  assert.equal(pending.length,n)
+  assert.ok(pending.every(a=>a.ids.length===0))
+ }
+ assert.ok(paper('3gb229c4').authors.some(a=>new Set(a?.ids.map(k=>reading.orgs[k][1])).size>1))
+ for(const id of ['5pw217p8','8f65w258']){
+  const intro=paper(id).sections.find(s=>s.kind==='intro')
+  assert.equal(intro.reason,'quality')
+  assert.equal(intro.hash,undefined)
+ }
+ for(const id of ['0jx5312x','7f11k64k','984359tn','1g35z257','5rq5s10c']){
+  assert.ok(paper(id).sections.find(s=>s.kind==='conclusion')?.hash)
+ }
+})
+
+test('a clean CI build cannot pass as a complete private release',async()=>{
+ const {spawnSync}=await import('node:child_process')
+ const verify=(...args)=>spawnSync(process.execPath,['scripts/catalog/reading/stage.mjs','--verify','dist/assets',...args],{encoding:'utf8'})
+ const missing=verify()
+ assert.notEqual(missing.status,0)
+ assert.match(missing.stderr,/ENOENT.*reading/)
+ const wrong=verify('--previous','0'.repeat(64))
+ assert.notEqual(wrong.status,0)
+ assert.match(wrong.stderr,/Previous catalog does not match/)
 })

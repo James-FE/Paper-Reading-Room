@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from download import work_id
 
 GRADE = {"paper": "A", "event": "B", "preprint": "C", "other": "C"}
@@ -35,7 +35,55 @@ def raw_index(folder, rows):
                         r"cognitive science society \d{4}", a.get("raw_author_name") or "", re.I
                     )
                 ]
+    flag_uncertain(index)
     return index
+
+
+def flag_uncertain(index):
+    """Use individual raw affiliation spans, never the nationality of a coauthor."""
+    countries = defaultdict(set)
+    expanded = set()
+    rows = []
+    for authors in index.values():
+        for author in authors:
+            orgs = {o["id"]: o for o in author["institutions"]}
+            spans = author.get("affiliations") or []
+            for f in spans:
+                text = f["raw_affiliation_string"].strip()
+                ids = set(f["institution_ids"]) & orgs.keys()
+                if not ids:
+                    continue
+                regions = {orgs[k].get("country_code") for k in ids} - {None}
+                if len(ids) == 1:
+                    countries[norm(text)].update(regions)
+                    if not re.fullmatch("[A-Z]{2,9}", text):
+                        expanded.update(ids)
+                rows.append((author, text, ids, regions))
+
+    supported = defaultdict(set)
+    for author, text, ids, regions in rows:
+        reason = None
+        if len(regions) > 1:
+            # Keep explicit joint affiliations such as "University A / Institute B".
+            parts = [s.strip() for s in re.split(r"[/;,]", text) if s.strip()]
+            if len(parts) < len(ids) or not all(
+                any(len(norm(s)) >= 4 and norm(s) in norm(o["display_name"]) for s in parts)
+                for o in author["institutions"]
+                if o["id"] in ids
+            ):
+                reason = "multiple countries in one span"
+        elif len(countries[norm(text)]) > 1:
+            reason = "name collision across countries"
+        elif re.fullmatch("[A-Z]{2,9}", text) and not ids <= expanded:
+            reason = "unconfirmed abbreviation"
+        if reason:
+            author.setdefault("uncertain", []).append(dict(text=text, ids=sorted(ids), reason=reason))
+        else:
+            supported[id(author)].update(ids)
+    for author, _, _, _ in rows:
+        if "uncertain" in author:
+            blocked = {i for x in author["uncertain"] for i in x["ids"]} - supported[id(author)]
+            author["blocked"] = sorted(blocked)
 
 
 def same_name(name, raw):
@@ -102,6 +150,9 @@ def associate(r, byline, index):
                 dropped.append(dict(position=i, work=version["work"], reason="different authorship"))
                 continue
             orgs = {institution_id(o): [o["name"], o.get("country")] for o in a["institutions"]}
+            if b.get("blocked"):
+                for key in b["blocked"]:
+                    orgs.pop(key.split("/")[-1], None)
             profile = (a.get("author") or "").split("/")[-1]
             raw_text = [
                 u["raw_affiliation_string"] for u in b.get("affiliations", []) if not u.get("institution_ids")
@@ -118,14 +169,16 @@ def associate(r, byline, index):
                     else None,
                     author_id=a["author"],
                     raw=raw_text,
+                    pending=b.get("uncertain", []) if b.get("blocked") else [],
                 )
             )
     people = []
     for i, items in enumerate(evidence):
         items.sort(key=lambda x: x["grade"])
         has = [item for item in items if item["orgs"]]
-        selected = (has or items or [None])[0]
-        flags = []
+        pending = [item for item in items if item["pending"]]
+        selected = (has or pending or items or [None])[0]
+        flags = ["pending"] if selected and selected["pending"] else []
         if len({x["author_id"] for x in items if x["author_id"]}) > 1:
             flags.append("profile")
         if any(not set(x["orgs"]) & set(y["orgs"]) for x in has for y in has):

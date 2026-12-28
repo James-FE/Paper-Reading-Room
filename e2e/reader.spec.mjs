@@ -871,6 +871,11 @@ test('affiliations retain author order, search and intersect by meeting',async({
   await page.click('#teamBlock > summary')
   for(const [key,term] of [['institutes','georgia institute'],['regions','US']]){
     await page.click('#'+key+' summary')
+    if(key==='institutes'){
+      await page.fill('#institutes input[type=search]','University')
+      await expect(page.locator('#institutes .choices small')).toHaveText(/共匹配 \d+ 项，已显示 12 项/)
+      await expect(page.locator('#institutes .choices label')).toHaveCount(12)
+    }
     await page.fill('#'+key+' input[type=search]',term)
     await page.locator('#'+key+' input[type=checkbox]').first().check()
   }

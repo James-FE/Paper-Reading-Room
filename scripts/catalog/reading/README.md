@@ -27,25 +27,41 @@ python -B scripts/catalog/reading/build.py --retry
 
 章节按原题和边界提取，格式、版面或边界可疑时仅提供定位。正文须同时通过质量和对应版本许可检查，本次仅接受明确的 CC BY 线索，发布前再次核对适用条款、署名、来源、许可链接与改动标记。开放获取本身不代表许可。结构化 records 保留源文件哈希、日期、章节 ID、段落 ID、英文 en、hash、可选 zh 和 translation 状态。未来可按段落 ID 配对，原文 hash 不同须重译，可追加模型与版本。正文不进入 Git。
 
+## 增量质量检查
+
+通讯作者、共同贡献和图表标题按标记及段落上下文处理。只修复有明确断句证据的插入项，其他高风险章节保留定位。短结论按实际边界评估。机构按同一原始署名片段核对。缺少展开证据的缩写、同名跨国冲突和单一机构文字对应多个国家的情况暂缓进入筛选。多段独立证据保留。
+
 ## 私有目录与发布前核验
 
-先审查新索引差异和质量报告。更新索引时只取 reading-index.js 到 app 同名文件，再运行公开文件检查及全套测试。仅构建已审查版本时无需复制索引。
+先审查新索引差异和质量报告。只取 reading-index.js 到 app 同名文件。仅构建已审查版本时无需复制索引。以下为 M1.9-B 到 C 首次迁移步骤。旧指纹须与实际线上版本核对。
 
 ```powershell
+$old = 'd3552d84b320fe1bd7baaddbb9e3ca50385f0f9ccd966edfd1cb9ba0d07f143f'
 npm.cmd run check
-node scripts/catalog/reading/stage.mjs
-# 将上一步输出的 target 赋给 $stage
+node scripts/catalog/reading/stage.mjs --previous $old
+# 将输出中的 target 赋给 $stage，再执行
+node scripts/catalog/reading/stage.mjs --previous $old --verify "$stage"
 node scripts/dev.mjs --reader-assets "$stage"
 ```
 
-stage 按当前源码重新计算分片并核对 Worker、正文哈希、段落指纹和论文 ID，在私人目录生成 assets-目录指纹。检查英文展开、原文链接及未授权降级。普通 CI 和 npm run build 只生成目录元数据，缺少私有正文时网页保留来源。
+stage 在仓库外生成独立目录，保留旧索引和旧页面仍需的所有分片。仅适用于原始论文目录未变、旧版本不含正文的本次迁移。旧指纹复建失败时停止，另行核对已归档的上一版本，不能去掉参数继续发布。单独本机预览新目录可省略 --previous。--verify 只读，不依赖原始正文缓存。它按源码重算目录和所有分片，逐项检查路径、哈希、论文和章节 ID、段落指纹及额外文件，缺件直接报错。
 
-获准准备正式目录时，在刚通过 check 和 stage 的同一工作树执行以下步骤。确认目标不存在，发现旧文件先停止核对。
+### 后续获准准备正式目录时
+
+在刚通过 check 和 stage 的同一工作树执行。将完整合并目录的增量补入干净构建，遇到不同内容或失败先停止。不要只复制 reading 子目录。
 
 ```powershell
-if (Test-Path dist/assets/catalog/reading) { throw "unexpected existing chapters" }
-Copy-Item -LiteralPath (Join-Path $stage 'catalog/reading') -Destination dist/assets/catalog/reading -Recurse -ErrorAction Stop
+$ErrorActionPreference = 'Stop'
+node scripts/catalog/reading/stage.mjs --previous $old --verify "$stage"
+if ($LASTEXITCODE) { throw 'invalid stage' }
+if (Test-Path dist/assets/catalog/reading) { throw 'unexpected existing chapters' }
+node -e "require('node:fs').cpSync(process.argv[1], 'dist/assets', {recursive:true,force:false})" "$stage"
+if ($LASTEXITCODE) { throw 'copy failed' }
+node scripts/catalog/reading/stage.mjs --previous $old --verify dist/assets
+if ($LASTEXITCODE) { throw 'invalid release assets' }
 npm.cmd run validate
 ```
 
-此后不要再次 build 或 check。按[私有目录流程](../../../docs/CLOUDFLARE.md)执行 dry-run。另获授权后先保留旧资源和回退版本，发布并验证私有目录和正文，再更新 production 中 CF_CHECK_CONFIG 的 directory，最后走主站审批。当前索引一致性检查不验证远程正文存在性。不得公开托管 dist/assets。
+本机构建检测到 dist/assets/catalog/reading 会在清空 dist 前停止。若需重新构建，先核验并将 dist/assets 移到仓库外的新目录，保留独立 stage。重新生成后再次校验。普通 CI 不包含正文。
+
+按[私有目录流程](../../../docs/CLOUDFLARE.md)执行 dry-run。另获授权后先记录旧目录服务版本、旧主站版本及 directory，保留离线副本，再发布合并目录。通过受保护的入口验证新旧索引和各自的详情、旧标签页、正文分片与未登录拒绝，才能更新 production 中 CF_CHECK_CONFIG 的 directory 和审批主站。回退时先保留双版本目录并恢复旧主站与对应 directory，确认新页面不再使用后再按需恢复原私有服务版本。不得公开托管 dist/assets。
