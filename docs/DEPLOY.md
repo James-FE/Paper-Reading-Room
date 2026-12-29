@@ -75,7 +75,7 @@
 
 ### 本机流程
 
-只在已审查的目标提交运行。先按[目录升级](CLOUDFLARE.md)生成完整 dist，保留旧版资源及回退点。涉及正文时先完成许可和独立暂存检查。暂存后不要重新构建。可设置 CATALOG_DIST 指向已有 dist 目录，必须同时包含匹配的 server/index.js 和 assets。不要将私人目录提交到 Git。
+只在已审查的目标提交运行。先按[目录升级](CLOUDFLARE.md)生成完整 dist，保留旧版资源及回退点。涉及正文时先完成[许可和独立暂存检查](../scripts/catalog/reading/README.md#私有目录与发布前核验)。M1.10-B 先保留既有两版目录，再加入译文和新索引。目录哈希变更须单独授权上传，完成 catalog:sync 后才能发布匹配的主站。暂存后不要重新构建。可设置 CATALOG_DIST 指向已有 dist 目录，必须同时包含匹配的 server/index.js 和 assets。不要将私人目录提交到 Git。
 
 离线运行 `npm run catalog:check` 核对源码、Worker、所有分片哈希、保留索引的论文顺序和正文指纹。members 和 legacy 也按编译产物校验。仅在明确授权后单独执行原有私有目录上传流程。若不确定是否已上传，先只读检查。
 

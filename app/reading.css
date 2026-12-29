@@ -21,3 +21,8 @@
 .english-section .paragraphs p{margin:0 0 .95em}
 .english-section .origin{line-height:1.7;margin-bottom:10px}
 #facets button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.english-section .paragraphs small{color:var(--mut);font-size:13px}
+.english-section .paragraphs [lang=zh-CN]{line-height:1.9}
+.english-section .paragraphs p+p{color:var(--mut);font-size:.96em;margin-top:-.55em}
+.english-section .paragraphs [data-paragraph]{scroll-margin-top:12px}
+@media(max-width:540px){.english-section summary{flex-wrap:wrap;gap:4px 10px}}

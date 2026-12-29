@@ -127,22 +127,75 @@ function mountSections(pane,p){
   credit.className='origin'
   credit.innerHTML=esc(p.t)+' · '+esc(p.a)+' · '+evidenceLink(s.license==='cc-by'?'https://creativecommons.org/licenses/by/4.0/':s.license,'CC BY')+' · 自动节选并调整排版，公式和引用请核对原文。'
   block.append(credit)
-  let pending=false,loaded=false
-  block.ontoggle=async()=>{
-   if(!block.open||pending||loaded)return
-   pending=true
-   target.textContent='正在读取英文原文…'
+  const label=block.querySelector('small')
+  let body,translations,loading=false
+  const language=async()=>{
+   label.textContent=!s.translation||lang==='en'?'英文原文':lang==='both'?'中英对照 · 机器翻译':'中文 · 机器翻译'
+   if(!block.open||loading)return
+   loading=true
+   if(!body)target.textContent='正在读取正文…'
    try{
-    const data=await catalogFile('/catalog/reading/'+s.hash+'.json')
-    if(data.paperId!==p.d||data.id!==p.d+'/'+s.kind||!data.paragraphs?.length)throw Error('section mismatch')
-    target.replaceChildren(...data.paragraphs.map(text=>{
-     const node=document.createElement('p')
-     node.textContent=text
-     return node
+    if(!body){
+     const data=await catalogFile('/catalog/reading/'+s.hash+'.json')
+     if(data.paperId!==p.d||data.id!==p.d+'/'+s.kind||!data.paragraphs?.length)throw Error('section mismatch')
+     const seen=new Map()
+     const hashes=await Promise.all(data.paragraphs.map(async text=>{
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
+      return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('')
+     }))
+     body=data.paragraphs.map((text,i)=>{
+      const hash=hashes[i]
+      seen.set(hash,(seen.get(hash)||0)+1)
+      return {text,id:hash+'-'+seen.get(hash)}
+     })
+    }
+    if(s.translation&&lang!=='en'&&!translations){
+     try{
+      const part=await catalogFile('/catalog/reading/'+s.translation+'.json')
+      if(part.source===s.hash&&part.paperId===p.d&&part.id===p.d+'/'+s.kind)translations=part.paragraphs
+     }catch{ /* Keep the verified English text available. */ }
+    }
+    target.replaceChildren(...body.map(({id,text})=>{
+     const pair=document.createElement('div')
+     pair.dataset.paragraph=id
+     function append(value,language){
+      const node=document.createElement('p')
+      node.lang=language
+      node.textContent=value
+      pair.append(node)
+     }
+     const zh=translations?.[id]
+     const available=typeof zh==='string'&&zh.trim()
+     if(lang!=='en'){
+      if(available)append(zh,'zh-CN')
+      else{
+       const note=document.createElement('small')
+       note.textContent='暂无可用译文 · 显示英文原文'
+       note.lang='zh-CN'
+       pair.append(note)
+      }
+     }
+     if(!available||lang!=='zh')append(text,'en')
+     return pair
     }))
-    loaded=true
+    if(lang!=='en'&&!translations)label.textContent='英文原文'
    }catch{target.textContent='当前目录未提供此节或校验失败。请查阅来源，或收起后重试。'}
-   finally{pending=false}
+   finally{loading=false}
+  }
+  block.ontoggle=()=>{if(block.open)language()}
+  block.refreshLanguage=language
+  language()
+ }
+ pane.refreshLanguage=async()=>{
+  const body=$('body')
+  const top=body.getBoundingClientRect().top
+  const anchor=[...pane.querySelectorAll('details[open] [data-paragraph]')].find(el=>el.getBoundingClientRect().bottom>top)
+  const offset=anchor?.getBoundingClientRect().top
+  pane.querySelector('.abstract').innerHTML=abstracts(p)
+  await Promise.all([...pane.querySelectorAll('.english-section')].map(el=>el.refreshLanguage?.()))
+  if(anchor&&offset<body.getBoundingClientRect().bottom&&pane.isConnected){
+   const match=pane.querySelector('details[open] [data-paragraph="'+anchor.dataset.paragraph+'"]')
+   if(match)body.scrollTop+=match.getBoundingClientRect().top-offset
   }
  }
 }

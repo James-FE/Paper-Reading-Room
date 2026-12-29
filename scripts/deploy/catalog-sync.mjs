@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {access,reader,deployments} from './catalog-access.mjs'
+import {checkTranslation} from '../catalog/reading/edition.mjs'
 import {compile} from '../compile.mjs'
 import {digest,loadCatalog} from '../catalog/load.mjs'
 
@@ -23,7 +24,7 @@ export function inventory(root=join(process.env.CATALOG_DIST||'dist','assets')){
  const worker=compile(loadCatalog(),(k,v)=>expected.set(k,v))
  assert.equal(worker===fs.readFileSync(join(root,'..','server/index.js'),'utf8'),true,'Stale build')
  const directory=[...expected.keys()].find(k=>k.startsWith('/catalog/directory/')).split('/').pop().slice(0,64)
- const paths=new Set(),directories=[],reading=new Set()
+ const paths=new Set(),directories=[],reading=new Set(),translations=new Set()
  let size=0
  assert(!fs.lstatSync(root).isSymbolicLink())
  for(const file of fs.readdirSync(root,{recursive:true})){
@@ -44,6 +45,13 @@ export function inventory(root=join(process.env.CATALOG_DIST||'dist','assets')){
    const part=JSON.parse(fs.readFileSync(join(root,'catalog/reading',s.hash+'.json')))
    checkSection(part,row.id,s.kind)
    reading.add(s.hash)
+   if(s.translation){
+    assert(isHash(s.translation))
+    const key='/catalog/reading/'+s.translation+'.json'
+    checkTranslation(part,s.hash,JSON.parse(fs.readFileSync(join(root,key))))
+    translations.add(s.translation)
+    expected.set(key,null)
+   }
    expected.set('/catalog/reading/'+s.hash+'.json',null)
   }
  }
@@ -66,8 +74,8 @@ export function inventory(root=join(process.env.CATALOG_DIST||'dist','assets')){
     assert(rows.length===ids.length&&rows.every((id,i)=>id===ids[i]),'Paper index mismatch')
   }
  }
- assert([...paths].filter(p=>p.startsWith('/catalog/reading/')).length===reading.size)
- return {directory,paths,size,reading:reading.size,directories:directories.sort().map(p=>p.slice(-69,-5))}
+ assert([...paths].filter(p=>p.startsWith('/catalog/reading/')).length===reading.size+translations.size)
+ return {directory,paths,size,reading:reading.size,translations:translations.size,directories:directories.sort().map(p=>p.slice(-69,-5))}
 }
 
 export function variableStore(token,request=fetch){
@@ -163,7 +171,7 @@ async function main(){
   return get(path)
  },v.sync)
  console.log(JSON.stringify({active,versions:baseline.map(([,id])=>id.slice(0,8)),
-  verified:paths.size,reading:plan.reading,variable:result,...stats,elapsedMs:Date.now()-start}))
+  verified:paths.size,reading:plan.reading,translations:plan.translations,variable:result,...stats,elapsedMs:Date.now()-start}))
 }
 if(import.meta.main)main().catch(error=>{
  if(/^Remote asset rejected \/catalog\/[a-z0-9\/-]+\.json$/.test(error.message))phase=error.message

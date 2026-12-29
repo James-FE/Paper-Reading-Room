@@ -1,6 +1,6 @@
 # 本机署名和英文章节处理
 
-所有命令在仓库根目录运行。网站和 CI 只读取 `app/reading-index.js`，不需要 Python、科研目录或网络凭证。模型训练、翻译和线上采集均不在流程中。
+所有命令在仓库根目录运行。网站构建只读取公开元数据和译文指针。CI 通过 Python 标准库模拟推理，无需 GPU、科研目录或凭证。参见[本机增量翻译](TRANSLATION.md)。
 
 ## 本地输入和重算
 
@@ -25,7 +25,7 @@ python -B scripts/catalog/reading/build.py --retry
 
 用作品署名、姓名和原始对齐记录交叉检查。A 对应会议论文，B 对应会议展示，C 来自其他关联版本。多机构按规范 ID 保留。不同版本机构不相交时仅提示冲突，部分重合保留优先版本。作者 ID 不一致时隐藏档案。未规范化文本和排除项只供本机审查。
 
-章节按原题和边界提取，格式、版面或边界可疑时仅提供定位。正文须同时通过质量和对应版本许可检查，本次仅接受明确的 CC BY 线索，发布前再次核对适用条款、署名、来源、许可链接与改动标记。开放获取本身不代表许可。结构化 records 保留源文件哈希、日期、章节 ID、段落 ID、英文 en、hash、可选 zh 和 translation 状态。未来可按段落 ID 配对，原文 hash 不同须重译，可追加模型与版本。正文不进入 Git。
+章节按原题和边界提取，格式、版面或边界可疑时仅提供定位。正文须同时通过质量和对应版本许可检查，本次仅接受明确的 CC BY 线索，发布前再次核对适用条款、署名、来源、许可链接与改动标记。开放获取本身不代表许可。结构化 records 保留源文件哈希、日期、章节 ID、段落 ID、英文 en、hash、可选 zh 和 translation 状态。译文依据已发布英文分片中的正文及指纹按段配对。正文不进入 Git。
 
 ## 增量质量检查
 
@@ -33,18 +33,19 @@ python -B scripts/catalog/reading/build.py --retry
 
 ## 私有目录与发布前核验
 
-先审查新索引差异和质量报告。只取 reading-index.js 到 app 同名文件。仅构建已审查版本时无需复制索引。以下为 M1.9-B 到 C 首次迁移步骤。旧指纹须与实际线上版本核对。
+先审查新索引差异和质量报告。只取 reading-index.js 到 app 同名文件。仅构建已审查版本时无需复制索引。以下为 M1.10-B 的离线准备步骤。先生成并审查译文指针。旧指纹须与实际线上版本核对。
 
 ```powershell
-$old = 'd3552d84b320fe1bd7baaddbb9e3ca50385f0f9ccd966edfd1cb9ba0d07f143f'
+$old = 'c2e09e6d43da460d67ea845846b2ae5d2f0da9572c1ee3d3946d20ead083d88f'
+$legacy = 'd3552d84b320fe1bd7baaddbb9e3ca50385f0f9ccd966edfd1cb9ba0d07f143f'
 npm.cmd run check
-node scripts/catalog/reading/stage.mjs --previous $old
+node scripts/catalog/reading/stage.mjs --previous $old --legacy $legacy
 # 将输出中的 target 赋给 $stage，再执行
-node scripts/catalog/reading/stage.mjs --previous $old --verify "$stage"
+node scripts/catalog/reading/stage.mjs --previous $old --legacy $legacy --verify "$stage"
 node scripts/dev.mjs --reader-assets "$stage"
 ```
 
-stage 在仓库外生成独立目录，保留旧索引和旧页面仍需的所有分片。仅适用于原始论文目录未变、旧版本不含正文的本次迁移。旧指纹复建失败时停止，另行核对已归档的上一版本，不能去掉参数继续发布。单独本机预览新目录可省略 --previous。--verify 只读，不依赖原始正文缓存。它按源码重算目录和所有分片，逐项检查路径、哈希、论文和章节 ID、段落指纹及额外文件，缺件直接报错。
+stage 在仓库外生成独立目录，保留旧索引和旧页面仍需的所有分片。当前按未变的基础目录重建英文版及更早的无正文版，保留 members 和 legacy。后续若论文集或译文指针再次变化，须另行保留上一版完整暂存目录，当前复建选项不能还原任意历史版本。旧指纹复建失败时停止，另行核对已归档的上一版本，不能去掉参数继续发布。单独本机预览新目录可省略 --previous。--verify 只读，不依赖原始正文缓存。它按源码重算目录和所有分片，逐项检查路径、哈希、论文和章节 ID、段落指纹及额外文件，缺件直接报错。
 
 ### 后续获准准备正式目录时
 
@@ -52,16 +53,16 @@ stage 在仓库外生成独立目录，保留旧索引和旧页面仍需的所�
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-node scripts/catalog/reading/stage.mjs --previous $old --verify "$stage"
+node scripts/catalog/reading/stage.mjs --previous $old --legacy $legacy --verify "$stage"
 if ($LASTEXITCODE) { throw 'invalid stage' }
 if (Test-Path dist/assets/catalog/reading) { throw 'unexpected existing chapters' }
 node -e "require('node:fs').cpSync(process.argv[1], 'dist/assets', {recursive:true,force:false})" "$stage"
 if ($LASTEXITCODE) { throw 'copy failed' }
-node scripts/catalog/reading/stage.mjs --previous $old --verify dist/assets
+node scripts/catalog/reading/stage.mjs --previous $old --legacy $legacy --verify dist/assets
 if ($LASTEXITCODE) { throw 'invalid release assets' }
 npm.cmd run validate
 ```
 
 本机构建检测到 dist/assets/catalog/reading 会在清空 dist 前停止。若需重新构建，先核验并将 dist/assets 移到仓库外的新目录，保留独立 stage。重新生成后再次校验。普通 CI 不包含正文。
 
-按[私有目录流程](../../../docs/CLOUDFLARE.md)执行 dry-run。另获授权后先记录旧目录服务版本、旧主站版本及 directory，保留离线副本，再发布合并目录。通过受保护的入口验证新旧索引和各自的详情、旧标签页、正文分片与未登录拒绝，才能更新 production 中 CF_CHECK_CONFIG 的 directory 和审批主站。回退时先保留双版本目录并恢复旧主站与对应 directory，确认新页面不再使用后再按需恢复原私有服务版本。不得公开托管 dist/assets。
+按[私有目录流程](../../../docs/CLOUDFLARE.md)执行 dry-run。另获授权后先记录旧目录服务版本、旧主站版本及 directory，保留离线副本，再发布合并目录。通过受保护的入口验证新旧索引和各自的详情、旧标签页、正文分片与未登录拒绝，再按[目录同步说明](../../../docs/DEPLOY.md)运行获授权的 catalog:sync，读回普通变量后再审批主站。保留原 Secret。回退时先保留双版本目录并恢复旧主站与对应 directory，确认新页面不再使用后再按需恢复原私有服务版本。不得公开托管 dist/assets。

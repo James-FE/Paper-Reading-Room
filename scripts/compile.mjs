@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import reading from '../app/reading-index.js'
+import reading from './catalog/reading/edition.mjs'
 import {facts,checked} from '../app/research-facts.js'
 import {dirname} from 'node:path'
 import {loadCatalog,encode,legacy,digest} from './catalog/load.mjs'
