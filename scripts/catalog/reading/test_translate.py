@@ -67,6 +67,36 @@ class Translation(unittest.TestCase):
             self.assertEqual([r["status"] for r in events], ["review", "pending"])
             self.assertEqual(list((out / "translations").iterdir()), [])
 
+    def test_reviewed_occurrence(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            r = row("Results in 2025.", "p")
+            result = t.translate(r["text"], 1, 0, lambda *_: reply())
+            cache = out / "cache" / (result["cache_key"] + ".json")
+            cache.parent.mkdir()
+            t.atomic(cache, t.encode(result))
+            edit = dict(r, machine_hash=result["translation_hash"], editor="Codex",
+                        revision="test", reason="year", zh="结果发表于 2025 年。")
+            path = out / "corrections.jsonl"
+
+            def export(**override):
+                entry = dict(edit, **override)
+                entry.setdefault("translation_hash", t.sha(entry["zh"]))
+                t.atomic(path, t.encode(entry))
+                t.export([r, row(r["text"], "q")], out)
+                return [json.loads(line) for line in (out / "results.jsonl").read_bytes().splitlines()]
+
+            reviewed, other = export()
+            self.assertEqual((reviewed["editor"], reviewed["status"]), ("Codex", "ready"))
+            self.assertEqual(reviewed["translation_hash"], t.sha(edit["zh"]))
+            self.assertEqual(other["status"], "review")
+            for key in ("paperId", "sectionId", "paragraphId", "source_hash", "machine_hash"):
+                self.assertNotIn("editor", export(**{key: "changed"})[0])
+            self.assertEqual(export(zh="缺年份。")[0]["status"], "review")
+            with self.assertRaises(ValueError):
+                export(translation_hash="wrong")
+            self.assertEqual(json.loads(cache.read_bytes()), result)
+
     def test_resume(self):
         rows = [row("First.", "p"), row("Second.", "q"), row("First.", "r")]
         original = t.encode(rows)

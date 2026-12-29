@@ -272,7 +272,21 @@ def quality(text, zh):
 RISK = {"omission", "citation", "empty", "format", "judgment", "length", "ending", "repeat", "numbers", "years", "statistics"}
 
 
+def binding(item):
+    return tuple(item[k] for k in ("paperId", "sectionId", "paragraphId", "source_hash"))
+
+
 def export(rows, out, publish=False):
+    # Keep edits local to the reviewed occurrence, never the shared model cache.
+    edits = {}
+    path = out / "corrections.jsonl"
+    if path.exists():
+        for line in path.read_bytes().splitlines():
+            edit = json.loads(line)
+            key = binding(edit)
+            if key in edits or sha(edit["zh"]) != edit["translation_hash"]:
+                raise ValueError("Duplicate or damaged correction")
+            edits[key] = edit
     audit, sections, pointers = [], {}, {}
     folder = out / "translations"
     folder.mkdir(exist_ok=True)
@@ -285,6 +299,11 @@ def export(rows, out, publish=False):
             flags = quality(text, extra["zh"])
             if not RISK.intersection(flags) and "abbreviation" not in flags:
                 record = extra
+        edit = edits.get(binding(row))
+        if record and edit and edit["machine_hash"] == record["translation_hash"]:
+            record = {**record, **{k: edit[k] for k in (
+                "zh", "translation_hash", "machine_hash", "editor", "revision", "reason"
+            )}}
         if record:
             flags = quality(text, record["zh"])
             status = "review" if RISK.intersection(flags) else "ready"

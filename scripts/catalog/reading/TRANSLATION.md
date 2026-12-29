@@ -33,3 +33,9 @@ python -B scripts/catalog/reading/test_translate.py
 - reports/M1.10-B 下的 cache、queue.json、history.jsonl、runs.jsonl、results.jsonl、translations 均为私人文件。--offline 重建审计与展示分片，不发请求。quality_flags 中异常数字、引文、统计、截断、循环或格式等阻止展示。缩写、名称、术语差异需结合语境抽查。程序不能保证语义准确。
 - --index 在无失败和待处理项时仅导出 app/translation-index.js 中的英文分片哈希到译文分片哈希映射。译文按 paperId、sectionId、英文分片及段落 SHA-256 加同内容出现序号绑定。旧指纹不能匹配变更的原文。重复运行不会追加重复展示记录，运行审计独立追加。
 - [私有暂存与回退](README.md#私有目录与发布前核验)须包含英文正文、译文和保留版本。应用在展开时按需获取，模型不参与构建或网站运行。不得将正文、缓存、审查包或任何登录配置提交到仓库。
+
+### 本轮定向校订
+
+私人输出目录中的可选 `corrections.jsonl` 保存已核对的校订，每行对应一处段落。导出时仅在 paperId、sectionId、paragraphId、source_hash 和选中机器译文的 machine_hash 全部匹配时应用。重复绑定或校订译文哈希错误会中止导出。英文或机器译文更换后旧校订不再适用，应重新核对。校订保留 editor、revision、reason 和两个译文指纹，继续使用原质量规则。网页沿用机器翻译标记。
+
+用 `python -B $t --offline --index` 重建指针。备份私人校订文件及原模型缓存，两者均不得提交。覆盖率按每个 sectionId 的 ready 段数分别统计全部、部分、无译文，不能由首段状态推断整节。
