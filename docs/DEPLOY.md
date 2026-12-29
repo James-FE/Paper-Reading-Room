@@ -1,4 +1,6 @@
-# 主站发布与私有目录同步 · M1.9-D1
+# 主站发布与私有目录同步
+
+[M1.10-B 发布记录](../HANDOFF.md#正式部署回执)覆盖首次生产目录变量自动写入及读回。后续升级前独立归档当前完整的 `dist/assets`、`dist/server` 和对应提交。已有译文的版本不能仅靠重建旧英文索引恢复。先按[私有暂存说明](../scripts/catalog/reading/README.md#私有目录与发布前核验)确认保留历史资源，再运行 `npm run catalog:check`。缺少回退资源时停止上传。
 
 **一般更新只需看这段和本次 PR。** 本机 Codex 写代码、测试、开 PR。GPT 审差异和 CI。用户明确同意合并并上线后，GPT 合并，等新 `main` 的检查通过，在 [Actions → CI](https://github.com/James-FE/Paper-Reading-Room/actions/workflows/ci.yml) 对这次提交批准一次 `production`，最后核对发布摘要。
 

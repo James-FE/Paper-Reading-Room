@@ -1,5 +1,7 @@
 # HY-MT 本机段落翻译
 
+M1.10-B 已发布 48 节、128 段，其中 15 段应用了定向校订。维护时一起保留英文分片、原始模型缓存、翻译结果和 `corrections.jsonl`。新增正文按下方命令增量翻译，再离线导出并核对校订绑定。指针有变化时按[发布说明](../../../docs/DEPLOY.md)单独升级私有目录。普通阅读无需启动模型。
+
 Academic Radar Stage3 的 m3_dossier.py（fd947da）由项目所有者授权定向移植。沿用 zh_lab_talk_translation_v1 的通用约束、消息封装、SHA-256 内容缓存和有限重试。去掉研究判断、卡片及客户端配置，改用 zh_reading_paragraph_v2，另有 _abbr 缩写提示。最初试译 v1 的缓存不会命中新版本。Python 3.10+，只用标准库，两个项目独立维护。无需导入原项目。模型及容器不在仓库内。
 
 从项目根目录执行，先把 PAPER_TOOLKIT_HOME 指向仓库外的科研目录，默认使用用户主目录下的 Paper-Toolkit。只读 app/reading-index.js 中已有内容指纹和 CC BY 许可的 intro / conclusion 及 reports/M1.9-C-dev/bodies。可用 --bodies 指定其他已核实的英文分片目录。仅开放获取不足以证明允许改编，请核实具体版本的许可、作者和来源。译文属于机器翻译改编，沿用原文署名与许可链接，不替代原文。

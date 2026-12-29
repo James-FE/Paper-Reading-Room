@@ -1,5 +1,8 @@
 # 变更记录
-## M1.10-B 正文双语阅读
+
+## 2026-12-29 · M1.10-B 正文双语阅读
+
+[PR #19](https://github.com/James-FE/Paper-Reading-Room/pull/19) 已合并，[CI #123](https://github.com/James-FE/Paper-Reading-Room/actions/runs/52456180184) 完成主站发布。CogSci 38 篇、48 节、128 段提供中文、英文和逐段对照，其中 15 段经过定向校订。
 
 - 本机使用 HY-MT 按自然段增量翻译，按指纹校验独立私有译文分片。
 - 摘要和正文共用语言切换，支持逐段对照。待核或不可用的译文回退到英文。
