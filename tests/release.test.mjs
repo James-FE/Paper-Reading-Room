@@ -57,7 +57,7 @@ test('local sync accepts only the intended HTTPS or SSH repository', () => {
 test('every static shard reproduces the source fields, order, search text and memberships',async()=>{
  const {loadCatalog,digest}=await import('../scripts/catalog/load.mjs')
  const {collections}=loadCatalog()
- const reading=(await import('../app/reading-index.js')).default
+ const reading=(await import('../scripts/catalog/reading/edition.mjs')).default
  const source=(await import('node:fs')).readFileSync('dist/server/index.js','utf8')
  const html=await (await desk.fetch(new Request('https://example.invalid/'),{})).text()
  const read=async path=>{

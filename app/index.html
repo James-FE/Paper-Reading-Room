@@ -664,7 +664,18 @@ try{lang=JSON.parse(localStorage.getItem(prefix+'lang'))||'zh';hideQA=!!JSON.par
 function setLang(value,redraw=true){
  lang=value;store('lang',lang);document.body.classList.remove('langzh','langen','langboth');document.body.classList.add('lang'+lang);
  document.querySelectorAll('[data-lang]').forEach(el=>{el.classList.toggle('active',el.dataset.lang===lang);el.setAttribute('aria-pressed',el.dataset.lang===lang)});
- if(redraw){drawList();detail();$('items').querySelector('.active')?.scrollIntoView({block:'nearest'})}
+ if(redraw){
+  drawList()
+  const pane=$('readingText')
+  if(current&&pane?.refreshLanguage){
+   const h=$('paper').querySelector('h1')
+   h.innerHTML=highlighted(shownTitle(current),'t')
+   $('paper').querySelector('.altTitle')?.remove()
+   if(lang==='both'&&current.z)h.insertAdjacentHTML('afterend','<div class="altTitle">'+highlighted(current.t,'t')+'</div>')
+   pane.refreshLanguage()
+  }else detail()
+  $('items').querySelector('.active')?.scrollIntoView({block:'nearest'})
+ }
 }
 document.querySelectorAll('[data-lang]').forEach(el=>el.onclick=()=>setLang(el.dataset.lang));
 function shownTitle(p){return lang==='en'?p.t:p.z||p.t}

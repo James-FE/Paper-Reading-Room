@@ -1,6 +1,7 @@
+import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import reading from '../app/reading-index.js'
+import reading from '../scripts/catalog/reading/edition.mjs'
 import {compile} from '../scripts/compile.mjs'
 import {loadCatalog,digest} from '../scripts/catalog/load.mjs'
 
@@ -34,7 +35,7 @@ test('reading projection preserves every source byline and limits public facts',
    for(const id of a.ids)assert.ok(reading.orgs[id])
   }
   for(const s of p.sections||[]){
-   assert.ok(Object.keys(s).every(k=>['kind','title','locator','url','work','version','hash','license','reason'].includes(k)))
+   assert.ok(Object.keys(s).every(k=>['kind','title','locator','url','work','version','hash','license','reason','translation'].includes(k)))
    assert.match(s.url,/^https:\/\/(?:escholarship\.org\/uc\/item\/[a-z0-9]+|arxiv\.org\/pdf\/\d{4}\.\d{4,5}(?:v\d+)?|openalex.org\/W\d+)$/)
    if(s.work)assert.match(s.work,/^W\d+$/)
    assert.ok(s.title.length<85)
@@ -100,4 +101,27 @@ test('a clean CI build cannot pass as a complete private release',async()=>{
  const wrong=verify('--previous','0'.repeat(64))
  assert.notEqual(wrong.status,0)
  assert.match(wrong.stderr,/Previous catalog does not match/)
+})
+
+test('private translations require verified section and paragraph identities',async()=>{
+ const {checkTranslation}=await import('../scripts/catalog/reading/edition.mjs')
+ const plain=(await import('../app/reading-index.js')).default
+ const pointers=(await import('../app/translation-index.js')).default
+ const available=new Set()
+ for(const [paperId,p] of Object.entries(reading.papers)){
+  assert.deepEqual(p.sections?.map(({translation,...s})=>s),plain.papers[paperId].sections)
+  for(const section of p.sections||[])if(section.translation)available.add(section.hash)
+ }
+ assert.deepEqual(available,new Set(Object.keys(pointers)))
+ const body={id:'p/intro',paperId:'p',paragraphs:['Hello.','Hello.']}
+ const source=digest(JSON.stringify(body))
+ const zh={id:body.id,paperId:'p',source,paragraphs:{[digest('Hello.')+'-2']:'你好。'}}
+ checkTranslation(body,source,zh)
+ for(const bad of [{paperId:'q'},{id:'p/conclusion'},{source:'wrong'},{paragraphs:{bad:'错位'}},{paragraphs:{}}])
+  assert.throws(()=>checkTranslation(body,source,{...zh,...bad}))
+})
+
+test('offline HY-MT scenarios with mocked inference',()=>{
+ const result=spawnSync(process.platform==='win32'?'python':'python3',['-B','-X','utf8','scripts/catalog/reading/test_translate.py'],{encoding:'utf8'})
+ assert.equal(result.status,0,result.stderr)
 })
